@@ -1,5 +1,5 @@
-import { cp, lstat, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import type { PluginFiles } from '@auto-mas/plugin-sdk/server/files'
+import { cp, lstat, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { AdapterSpec } from '@auto-mas/plugin-sdk/server/adapters'
 import type { Input } from '@auto-mas/plugin-sdk/server/ui'
@@ -7,22 +7,27 @@ import { directoryField, executableField, existingPath, nativeAdapter, prepareEx
 import { nativeConfigurationComponents, type NativeConfigurationSource } from '../../shared/game-plugins/native-config.ts'
 import { okwwAccountFields, okwwOverrides, validateOkwwAdditionalTasks } from './okww-settings.ts'
 
-// Load the normal source entry with the same cwd and task arguments, substituting only its config folder.
+// Resource paths in OK-WW are relative to its source directory.
 const privateConfig = [
   'import runpy, sys',
   'from config import config',
-  'config["config_folder"] = sys.argv.pop(1)',
+  'folder = sys.argv.pop(1)',
+  'if folder: config["config_folder"] = folder',
+  'screenshots = sys.argv.pop(1)',
+  'for key in ("screenshots_folder", "click_screenshots_folder"):',
+  '    if config.get(key): config[key] = screenshots',
+  'config["disable_file_log"] = True',
   'entry = sys.argv.pop(1)',
   'sys.argv[0] = entry',
   'runpy.run_path(entry, run_name="__main__")',
 ].join('\n')
 
-async function okwwLaunch(config: Input, scratch?: string) {
+async function okwwLaunch(config: Input, runtime?: { work: string; screenshots: string; configs?: string }) {
   const cwd = requiredText(config, 'installRoot', 'OK-WW 源码目录')
   const command = requiredText(config, 'command', 'OK-WW 环境的 Python 可执行文件')
   const main = await existingPath(join(cwd, 'main.py'), 'OK-WW 的 main.py')
-  const args = [...(scratch ? ['-c', privateConfig, scratch, main] : [main]), '-t', 'DailyTask', '-e']
-  return { command, cwd, args, logs: {
+  const args = [...(runtime ? ['-c', privateConfig, runtime.configs ?? '', runtime.screenshots, main] : [main]), '-t', 'DailyTask', '-e']
+  return { command, cwd, args, env: runtime && { TMPDIR: runtime.work, TMP: runtime.work, TEMP: runtime.work, PYTHONDONTWRITEBYTECODE: '1' }, logs: {
     directory: join(cwd, 'logs'), filenames: /^ok-script\.log$/u,
     success: /Successfully Executed Task, Exiting Game and App!|Daily Task Completed/u,
     failure: /Start task failed:|(?:\b\w+:)?info_set 错误(?=\s|$)/u,
@@ -60,42 +65,46 @@ async function readConfig(directory: string, filename: string): Promise<Input> {
   return config as Input
 }
 
-const runUnmodified = nativeAdapter(config => okwwLaunch(config))
-
-export const okww: AdapterSpec = {
-  id: 'okww', title: '鸣潮 · OK-WW 源码日常 CLI', group: '游戏专项', supports: windowsOnly,
-  description: '用源码版和已安装依赖的 Python 运行 DailyTask。账号可覆盖日常与战斗选项。',
-  scriptFields: [directoryField('installRoot', 'OK-WW 源码目录'), executableField('OK-WW 虚拟环境的 python.exe')],
-  accountFields: okwwAccountFields,
-  validateAccount(_script, account) { okwwOverrides(account) },
-  detailComponents: script => nativeConfigurationComponents('okww', script),
-  prepare: async input => {
-    const { command } = await prepareExecutable(input, 'OK-WW 虚拟环境的 python.exe', ['python.exe'])
-    const installRoot = await existingPath(requiredText(input, 'installRoot', 'OK-WW 源码目录'), 'OK-WW 源码目录', true)
-    const config = { command, installRoot }
-    await okwwLaunch(config)
-    return config
-  },
-  async run(script, options) {
-    const overrides = okwwOverrides(script.accountConfig as Input ?? {})
-    if (!overrides.size) return runUnmodified(script, options)
-    const cwd = requiredText(script.adapterConfig as Input ?? {}, 'installRoot', 'OK-WW 源码目录')
-    const scratch = await mkdtemp(join(tmpdir(), 'masc-okww-config-'))
-    try {
-      await copyConfig(join(cwd, 'configs'), scratch)
-      for (const [filename, patch] of overrides) {
-        options.signal.throwIfAborted()
-        const config = await readConfig(scratch, filename)
-        await writeFile(join(scratch, filename), JSON.stringify({ ...config, ...patch }))
+export function createOkww(files: PluginFiles): AdapterSpec {
+  return {
+    id: 'okww', title: '鸣潮 · OK-WW 源码日常 CLI', group: '游戏专项', supports: windowsOnly,
+    description: '用源码版和已安装依赖的 Python 运行 DailyTask。账号可覆盖日常与战斗选项。',
+    scriptFields: [directoryField('installRoot', 'OK-WW 源码目录'), executableField('OK-WW 虚拟环境的 python.exe')],
+    accountFields: okwwAccountFields,
+    validateAccount(_script, account) { okwwOverrides(account) },
+    detailComponents: script => nativeConfigurationComponents('okww', script),
+    prepare: async input => {
+      const { command } = await prepareExecutable(input, 'OK-WW 虚拟环境的 python.exe', ['python.exe'])
+      const installRoot = await existingPath(requiredText(input, 'installRoot', 'OK-WW 源码目录'), 'OK-WW 源码目录', true)
+      const config = { command, installRoot }
+      await okwwLaunch(config)
+      return config
+    },
+    async run(script, options) {
+      const overrides = okwwOverrides(script.accountConfig as Input ?? {})
+      const cwd = requiredText(script.adapterConfig as Input ?? {}, 'installRoot', 'OK-WW 源码目录')
+      const screenshots = await files.data('screenshots')
+      const work = await files.work()
+      const scratch = join(work, 'configs')
+      try {
+        if (overrides.size) {
+          await mkdir(scratch)
+          await copyConfig(join(cwd, 'configs'), scratch)
+        }
+        for (const [filename, patch] of overrides) {
+          options.signal.throwIfAborted()
+          const config = await readConfig(scratch, filename)
+          await writeFile(join(scratch, filename), JSON.stringify({ ...config, ...patch }))
+        }
+        const taskFiles = ['DailyTask.json', 'FarmEchoTask.json', 'NightmareNestTask.json'] as const
+        if (taskFiles.some(file => overrides.has(file))) {
+          const [daily, echo, nightmare] = await Promise.all(taskFiles.map(file => readConfig(scratch, file)))
+          validateOkwwAdditionalTasks(daily, echo, nightmare)
+        }
+        await nativeAdapter(config => okwwLaunch(config, { work, screenshots, configs: overrides.size ? scratch : undefined }))(script, options)
+      } finally {
+        await rm(work, { recursive: true, force: true })
       }
-      const files = ['DailyTask.json', 'FarmEchoTask.json', 'NightmareNestTask.json'] as const
-      if (files.some(file => overrides.has(file))) {
-        const [daily, echo, nightmare] = await Promise.all(files.map(file => readConfig(scratch, file)))
-        validateOkwwAdditionalTasks(daily, echo, nightmare)
-      }
-      await nativeAdapter(config => okwwLaunch(config, scratch))(script, options)
-    } finally {
-      await rm(scratch, { recursive: true, force: true })
-    }
-  },
+    },
+  }
 }

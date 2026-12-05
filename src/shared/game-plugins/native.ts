@@ -202,8 +202,7 @@ export function nativeAdapter(builder: LaunchBuilder): Adapter {
     let terminal = !logs.terminal
     let failure: string | undefined
     return runObservedProcess(processScript, options, logs, {
-      consume(line, source) {
-        if (source !== 'file') return
+      consume(line) {
         if (logs.success.test(line)) {
           success = true
           if (logs.successClearsFailure) failure = undefined
