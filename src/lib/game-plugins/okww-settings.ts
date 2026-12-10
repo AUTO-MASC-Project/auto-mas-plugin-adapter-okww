@@ -88,7 +88,7 @@ export const okwwAccountFields: Field[] = [
   { key: 'ifCustomArguments', label: '自定义 OK-WW 启动参数', kind: 'boolean', default: false },
   { key: 'customArguments', label: 'OK-WW 启动参数', kind: 'textarea',
     visibleWhen: { key: 'ifCustomArguments', equals: true },
-    hint: '例如 -t DailyTask -e。含空格的单个参数用引号包住。留空时以无参数启动。' },
+    hint: '例如 -t DailyTask -e。调度依赖任务成功后退出，请使用 -e（--exit）或启用原生任务的完成后退出。含空格的参数用引号包住。' },
   ...dailySettings.map(setting => setting.field),
   { key: 'additionalTasksMode', label: '日常后的附加任务', kind: 'select', options: [
     { value: 'inherit', label: '沿用原生配置' }, { value: 'none', label: '不执行' }, { value: 'choose', label: '选择附加任务' },
@@ -113,6 +113,53 @@ export function okwwRunArguments(account: Input): string[] {
   }
   if (current !== undefined) args.push(current)
   return args
+}
+
+const longOptions = { task: 't', exit: 'e', headless: 'h', help: 'help', resize: 'r' } as const
+
+export function okwwScheduledTask(args: readonly string[]): { name: string; exits: boolean } | undefined {
+  let name = ''
+  let exits = false
+  // Read the options from ok-script's argparse entry point. Leave unfamiliar
+  // options to the installed version and never rewrite the submitted argv.
+  for (let index = 0; index < args.length; index++) {
+    const arg = args[index]
+    if (arg === '--') break
+    if (!arg.startsWith('-') || arg === '-' || /^-\d+(?:\.\d+)?$/u.test(arg)) continue
+    const separator = arg.indexOf('=')
+    const option = separator < 0 ? arg : arg.slice(0, separator)
+    const attached = separator < 0 ? undefined : arg.slice(separator + 1)
+    let flags = option.slice(1)
+    if (option.startsWith('--')) {
+      const matches = Object.entries(longOptions).filter(([key]) => key.startsWith(option.slice(2)))
+      if (matches.length !== 1) return
+      const [, short] = matches[0]
+      if (short === 'help') {
+        if (attached !== undefined) return
+        throw new Error('OK-WW 调度参数不能仅显示帮助，请指定要运行的任务')
+      }
+      flags = short
+    }
+    for (let offset = 0; offset < flags.length; offset++) {
+      const flag = flags[offset]
+      if (flag === 'e' || flag === 'h') {
+        if (attached !== undefined && offset === flags.length - 1) return
+        exits ||= flag === 'e'
+        continue
+      }
+      if (flag !== 't' && flag !== 'r') return
+      const rest = flags.slice(offset + 1)
+      let value = rest ? rest + (attached === undefined ? '' : '=' + attached) : attached
+      if (value === undefined) {
+        value = args[++index]
+        if (value === undefined || (value.startsWith('-') && value !== '-' && !/^-\d+(?:\.\d+)?$/u.test(value))) return
+      }
+      if (flag === 't') name = value.trim()
+      break
+    }
+  }
+  if (!name || /^0+$/u.test(name)) throw new Error('请使用 -t（--task）指定 OK-WW 调度任务')
+  return { name, exits }
 }
 
 export function okwwOverrides(account: Input) {

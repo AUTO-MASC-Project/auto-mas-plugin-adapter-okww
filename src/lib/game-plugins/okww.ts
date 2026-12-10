@@ -5,7 +5,7 @@ import type { AdapterSpec } from '@auto-mas/plugin-sdk/server/adapters'
 import type { Input } from '@auto-mas/plugin-sdk/server/ui'
 import { directoryField, executableField, existingPath, nativeAdapter, prepareExecutable, requiredText, windowsOnly } from '../../shared/game-plugins/native.ts'
 import { nativeConfigurationComponents, type NativeConfigurationSource } from '../../shared/game-plugins/native-config.ts'
-import { okwwAccountFields, okwwOverrides, okwwRunArguments, validateOkwwAdditionalTasks } from './okww-settings.ts'
+import { okwwAccountFields, okwwOverrides, okwwRunArguments, okwwScheduledTask, validateOkwwAdditionalTasks } from './okww-settings.ts'
 
 // Resource paths in OK-WW are relative to its source directory.
 const privateConfig = [
@@ -26,7 +26,9 @@ async function okwwLaunch(config: Input, account: Input = {}, runtime?: { work: 
   const cwd = requiredText(config, 'installRoot', 'OK-WW 源码目录')
   const command = requiredText(config, 'command', 'OK-WW 环境的 Python 可执行文件')
   const main = await existingPath(join(cwd, 'main.py'), 'OK-WW 的 main.py')
-  const args = [...(runtime ? ['-c', privateConfig, runtime.configs ?? '', runtime.screenshots, main] : [main]), ...okwwRunArguments(account)]
+  const taskArguments = okwwRunArguments(account)
+  if (account.ifCustomArguments === true) await validateScheduledTask(runtime?.configs ?? join(cwd, 'configs'), taskArguments)
+  const args = [...(runtime ? ['-c', privateConfig, runtime.configs ?? '', runtime.screenshots, main] : [main]), ...taskArguments]
   return { command, cwd, args, env: runtime && { TMPDIR: runtime.work, TMP: runtime.work, TEMP: runtime.work, PYTHONDONTWRITEBYTECODE: '1' }, logs: {
     directory: join(cwd, 'logs'), filenames: /^ok-script\.log$/u,
     success: account.ifCustomArguments === true ? /Successfully Executed Task, Exiting Game and App!/u
@@ -66,15 +68,26 @@ async function readConfig(directory: string, filename: string): Promise<Input> {
   return config as Input
 }
 
+async function validateScheduledTask(directory: string, args: string[]) {
+  const task = okwwScheduledTask(args)
+  if (!task || task.exits || task.name !== 'DailyTask') return
+  const config = await readConfig(directory, 'DailyTask.json')
+  if (config['Exit After Task'] === false) throw new Error('OK-WW 日常关闭了完成后退出。请在启动参数中填写 -e（--exit），或在原生任务设置中启用完成后退出')
+}
+
 export function createOkww(files: PluginFiles): AdapterSpec {
   return {
     id: 'okww', title: '鸣潮 · OK-WW 源码日常 CLI', group: '游戏专项', supports: windowsOnly,
     description: '用源码版和已安装依赖的 Python 运行 OK-WW。账号可指定启动任务并覆盖日常与战斗选项。',
     scriptFields: [directoryField('installRoot', 'OK-WW 源码目录'), executableField('OK-WW 虚拟环境的 python.exe')],
     accountFields: okwwAccountFields,
-    validateAccount(_script, account) {
+    async validateAccount(script, account) {
       okwwOverrides(account)
-      okwwRunArguments(account)
+      const args = okwwRunArguments(account)
+      if (account.ifCustomArguments === true) {
+        const root = requiredText(script.adapterConfig as Input ?? {}, 'installRoot', 'OK-WW 源码目录')
+        await validateScheduledTask(join(root, 'configs'), args)
+      }
     },
     detailComponents: script => nativeConfigurationComponents('okww', script),
     prepare: async input => {
