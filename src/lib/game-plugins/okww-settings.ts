@@ -85,6 +85,10 @@ const nightmareTargets = [
 ]
 
 export const okwwAccountFields: Field[] = [
+  { key: 'ifCustomArguments', label: '自定义 OK-WW 启动参数', kind: 'boolean', default: false },
+  { key: 'customArguments', label: 'OK-WW 启动参数', kind: 'textarea',
+    visibleWhen: { key: 'ifCustomArguments', equals: true },
+    hint: '例如 -t DailyTask -e。含空格的单个参数用引号包住。留空时以无参数启动。' },
   ...dailySettings.map(setting => setting.field),
   { key: 'additionalTasksMode', label: '日常后的附加任务', kind: 'select', options: [
     { value: 'inherit', label: '沿用原生配置' }, { value: 'none', label: '不执行' }, { value: 'choose', label: '选择附加任务' },
@@ -93,6 +97,23 @@ export const okwwAccountFields: Field[] = [
   { key: 'nightmareTargets', label: '梦魇巢穴刷取目标', kind: 'multiselect', options: nightmareTargets, hint: '留空沿用原生配置。' },
   ...advanced.map(setting => setting.field),
 ]
+
+export function okwwRunArguments(account: Input): string[] {
+  if (account.ifCustomArguments !== true) return ['-t', 'DailyTask', '-e']
+  const raw = account.customArguments ?? ''
+  if (typeof raw !== 'string' || raw.length > 8192 || raw.includes('\0')) throw new Error('OK-WW 启动参数格式无效')
+  const args: string[] = []
+  let current: string | undefined
+  for (const [, double, single, plain, whitespace, unclosed] of raw.matchAll(/"([^"]*)"|'([^']*)'|([^\s"']+)|(\s+)|(["'])/gu)) {
+    if (unclosed) throw new Error('OK-WW 启动参数中的引号未闭合')
+    if (whitespace) {
+      if (current !== undefined) args.push(current)
+      current = undefined
+    } else current = (current ?? '') + (double ?? single ?? plain)
+  }
+  if (current !== undefined) args.push(current)
+  return args
+}
 
 export function okwwOverrides(account: Input) {
   const files = new Map<string, Record<string, OptionValue>>()
