@@ -103,15 +103,16 @@ export async function packagedArguments(root: string, account: Input) {
 
 // Game control (Game.* in OkwwConfig). Only the direct client start is supported; the launcher start needs OCR.
 
-export const gameFields: Field[] = [
+export const gameSection = '游戏启动'
+export const gameFields: Field[] = ([
   { key: 'gameEnabled', label: '由 MAS 启动鸣潮', kind: 'boolean', default: false,
-    hint: '开启后运行前若鸣潮未打开则直接启动客户端，失败或中止时关闭游戏。关闭时由 OK-WW 按自身设置启动游戏。' },
+    hint: '运行前若鸣潮未打开则直接启动客户端，失败或中止时关闭游戏。关闭时由 OK-WW 自行启动。' },
   { key: 'gamePath', label: '鸣潮客户端 Client-Win64-Shipping.exe', kind: 'hostpath', visibleWhen: { key: 'gameEnabled', equals: true },
     hint: '一般位于游戏目录的 Client\\Binaries\\Win64 下。暂不支持经官方启动器识图进入。' },
   { key: 'gameArguments', label: '鸣潮启动参数', visibleWhen: { key: 'gameEnabled', equals: true },
     hint: '未指定 -krqlv 时自动追加 -krqlv=hd。含空格的参数用引号包住。' },
   { key: 'gameWait', label: '等待游戏启动（秒）', kind: 'number', default: 60, visibleWhen: { key: 'gameEnabled', equals: true } },
-]
+] satisfies Field[]).map(field => ({ ...field, section: gameSection }))
 
 export async function prepareGame(input: Input) {
   if (input.gameEnabled !== true) return { gameEnabled: false }

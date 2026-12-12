@@ -4,11 +4,11 @@ import type { AdapterSpec } from '@auto-mas/plugin-sdk/server/adapters'
 import type { Input } from '@auto-mas/plugin-sdk/server/ui'
 import { directoryField, existingPath, optionalText, prepareExecutable, requiredText, windowsOnly } from '../../shared/game-plugins/native.ts'
 import { nativeConfigurationComponents, type NativeConfigurationSource } from '../../shared/game-plugins/native-config.ts'
-import { gameFields, packaged, prepareGame } from './okww-game.ts'
+import { gameFields, gameSection, packaged, prepareGame } from './okww-game.ts'
 import { observeLog, parseTaskLog } from './okww-log.ts'
 import { planComponents, plans } from './okww-plans.ts'
 import { editionOf, effectiveAccount, okwwLaunch, okwwRun, packagedRoot, validateScheduledTask } from './okww-run.ts'
-import { migrateOkwwOptions, okwwAccountFields, okwwOverrides, okwwRunArguments } from './okww-settings.ts'
+import { migrateOkwwOptions, okwwAccountFields, okwwAccountSections, okwwOverrides, okwwRunArguments } from './okww-settings.ts'
 
 export async function okwwNativeConfiguration(input: Input): Promise<NativeConfigurationSource> {
   if (editionOf(input) === 'packaged') {
@@ -60,12 +60,17 @@ export function createOkww(files: PluginFiles): AdapterSpec {
     scriptFields: [
       { key: 'edition', label: 'OK-WW 安装形态', kind: 'select', default: 'source', options: [
         { value: 'source', label: '源码版（main.py + 虚拟环境 python.exe）' }, { value: 'packaged', label: '打包版（目录内含 ok-ww.exe）' },
-      ], hint: '源码版需同时选择 python.exe；打包版只需选择含 ok-ww.exe 的目录，运行时临时下发账号覆写并在结束后还原原生配置。' },
+      ], hint: '源码版还需选择 python.exe；打包版只需选择含 ok-ww.exe 的目录，账号覆写运行后会还原。' },
       directoryField('installRoot', 'OK-WW 目录（源码目录，或含 ok-ww.exe 的目录）'),
       { key: 'command', label: 'OK-WW 虚拟环境的 python.exe（仅源码版）', kind: 'hostpath' },
       ...gameFields,
     ],
+    scriptSections: [
+      { title: '专项配置', description: 'OK-WW 的安装形态和路径。' },
+      { title: gameSection, description: '由 MAS 直接启动鸣潮客户端；关闭时由 OK-WW 自行启动。' },
+    ],
     accountFields: okwwAccountFields,
+    accountSections: okwwAccountSections,
     runDefaults: { attempts: 3, idleMinutes: 60 },
     parseTaskLog,
     observeLog: () => observeLog(),

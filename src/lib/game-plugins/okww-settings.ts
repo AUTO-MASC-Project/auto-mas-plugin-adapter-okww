@@ -1,4 +1,4 @@
-import type { Field, Input } from '@auto-mas/plugin-sdk/server/ui'
+import type { Field, FormSection, Input } from '@auto-mas/plugin-sdk/server/ui'
 
 type OptionValue = string | number | boolean | string[]
 
@@ -88,24 +88,36 @@ const nightmareTargets = [
   { value: 'Nightmare Purification', label: '梦魇净化' }, { value: 'Tacet Discord Nest', label: '梦魇巢穴' },
 ]
 
-const taskFields: Field[] = [
+const dailySection = '日常任务'
+const sectionByFile: Record<string, string> = {
+  [daily]: dailySection, [echo]: '刷取声骸', [combat]: '战斗与角色', [character]: '战斗与角色', [monthly]: '月卡',
+}
+
+const taskFields: Field[] = ([
   ...dailySettings.map(setting => setting.field),
   { key: 'additionalTasksMode', label: '日常后的附加任务', kind: 'select', options: [
     { value: 'inherit', label: '沿用原生配置' }, { value: 'none', label: '不执行' }, { value: 'choose', label: '选择附加任务' },
   ] },
   { key: 'additionalTasks', label: '附加任务', kind: 'multiselect', ordered: false, options: additionalTasks, visibleWhen: { key: 'additionalTasksMode', equals: 'choose' } },
   { key: 'nightmareTargets', label: '梦魇巢穴刷取目标', kind: 'multiselect', options: nightmareTargets, hint: '留空沿用原生配置。' },
-  ...advanced.map(setting => setting.field),
+] satisfies Field[]).map((field): Field => ({ ...field, section: dailySection })).concat(advanced.map(setting => ({ ...setting.field, section: sectionByFile[setting.file] })))
+
+export const okwwAccountSections: FormSection[] = [
+  { title: '专项配置', description: '启动参数和计划表。下列分组留空时沿用 OK-WW 原生配置。' },
+  { title: dailySection, description: '日常体力用途和日常后的附加任务。' },
+  { title: '刷取声骸', description: '4C 声骸的传送目标、刷取次数和战斗选项。', collapsed: true },
+  { title: '战斗与角色', description: '自动战斗和角色专属设置。', collapsed: true },
+  { title: '月卡', description: '月卡弹窗检查。', collapsed: true },
 ]
 
 export const okwwPlanField: Field = { key: 'okwwPlan', label: 'OK-WW 计划表', kind: 'select', source: 'okww.plans',
-  hint: '留空使用账号自身的下列设置。绑定后每天（北京时间 04:00 换日）取计划表当日设置，计划里填写的项目优先于账号。' }
+  hint: '留空使用本账号的下列设置。绑定后按北京时间 04:00 换日取当天设置，计划里填写的项目优先。' }
 
 export const okwwAccountFields: Field[] = [
   { key: 'ifCustomArguments', label: '自定义 OK-WW 启动参数', kind: 'boolean', default: false },
   { key: 'customArguments', label: 'OK-WW 启动参数', kind: 'textarea',
     visibleWhen: { key: 'ifCustomArguments', equals: true },
-    hint: '例如 -t DailyTask -e。调度依赖任务成功后退出，请使用 -e（--exit）或启用原生任务的完成后退出。含空格的参数用引号包住。' },
+    hint: '例如 -t DailyTask -e。调度依赖任务完成后退出，请带上 -e（--exit）。含空格的参数用引号包住。' },
   okwwPlanField,
   ...taskFields,
 ]

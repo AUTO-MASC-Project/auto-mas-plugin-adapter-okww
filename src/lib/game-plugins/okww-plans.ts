@@ -64,7 +64,8 @@ function describe(day: Input) {
   }).join('；')
 }
 
-const dayFields: Field[] = okwwPlanDayFields.map(field => ({ ...field, default: undefined, hint: '留空沿用账号设置。' }))
+// The plan editor keeps a flat list; account sections would push its trailing fields above the day settings.
+const dayFields: Field[] = okwwPlanDayFields.map(field => ({ ...field, section: undefined, default: undefined, hint: '留空沿用账号设置。' }))
 
 export function planComponents(scriptId: string): Component[] {
   const fixed = { scriptId }
