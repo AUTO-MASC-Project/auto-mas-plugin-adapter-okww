@@ -152,17 +152,29 @@ async function followLogs(spec: LogFiles, consume: (line: string) => void) {
 export type NativeObservation = {
   consume(line: string, source: 'process' | 'file'): void
   readonly complete: boolean
+  /** A fatal line was seen: stop the process now instead of waiting for it or for the host timeout. */
+  readonly failed?: boolean
   finish(processError?: unknown): void
 }
 
-export async function runObservedProcess(script: Script, options: RunOptions, files: LogFiles, observation: NativeObservation, closeOnCompletion = false) {
+export type ObserveOptions = {
+  /** Stop the process this long after the log reports completion. `true` means 1.5 seconds. */
+  closeOnCompletion?: boolean | number
+  /** After the launched process exits, keep reading the log while this reports that the real worker still runs. */
+  linger?: (signal: AbortSignal) => Promise<boolean>
+}
+
+export async function runObservedProcess(script: Script, options: RunOptions, files: LogFiles, observation: NativeObservation, observe: boolean | ObserveOptions = false) {
+  const { closeOnCompletion = false, linger } = typeof observe === 'boolean' ? { closeOnCompletion: observe } : observe
+  const grace = closeOnCompletion === true ? 1500 : closeOnCompletion === false ? undefined : closeOnCompletion
   let completedAt: number | undefined
   const completion = new AbortController()
-  const signal = closeOnCompletion ? AbortSignal.any([options.signal, completion.signal]) : options.signal
+  const signal = AbortSignal.any([options.signal, completion.signal])
   const consume = (line: string, source: 'process' | 'file') => {
     options.log(line)
     observation.consume(line, source)
     if (observation.complete) completedAt ??= Date.now()
+    if (observation.failed && !completion.signal.aborted) completion.abort(new Error('上游任务已失败'))
   }
   const scan = await followLogs(files, line => consume(line, 'file'))
   let pending: Promise<void> | undefined
@@ -170,7 +182,7 @@ export async function runObservedProcess(script: Script, options: RunOptions, fi
   const interval = setInterval(() => {
     if (pending || logError) return
     pending = scan().then(() => {
-      if (closeOnCompletion && completedAt !== undefined && Date.now() - completedAt >= 1500) {
+      if (grace !== undefined && completedAt !== undefined && Date.now() - completedAt >= grace && !completion.signal.aborted) {
         completion.abort(new Error('上游任务已结束'))
       }
     }).catch(error => { logError = error }).finally(() => { pending = undefined })
@@ -178,6 +190,9 @@ export async function runObservedProcess(script: Script, options: RunOptions, fi
   let processError: unknown
   try {
     await runProcess(script, { ...options, signal, log: line => consume(line, 'process') })
+    if (linger) while (!signal.aborted && !observation.complete && !observation.failed && !logError && await linger(signal)) {
+      await new Promise(resolve => setTimeout(resolve, 1000))
+    }
   } catch (error) {
     processError = error
   } finally {
