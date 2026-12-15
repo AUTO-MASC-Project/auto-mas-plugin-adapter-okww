@@ -1,7 +1,8 @@
 import { execFile, spawn } from 'node:child_process'
-import { readFile, writeFile } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
+import type { ContractException, KeyPath, ManagedFiles } from '@auto-mas/plugin-sdk/server/adapters'
 import type { Field, Input } from '@auto-mas/plugin-sdk/server/ui'
 import { existingPath, optionalText } from '../../shared/game-plugins/native.ts'
 import { okwwRunArguments } from './okww-settings.ts'
@@ -89,12 +90,24 @@ export async function dailyTaskArgument(root: string) {
   return compareVersion(version, parseVersion('3.6.7b2')!) >= 0 ? 'DailyTask' : '1'
 }
 
-/** The launcher only starts OK-WW without its window when auto start is on (_configure_okww_launcher). */
-export async function configureLauncher(root: string) {
+/**
+ * The launcher only starts OK-WW without its window when auto start is on (_configure_okww_launcher). This stays after
+ * the run and is declared as the `isolation.persistent` exception `launcherException`.
+ */
+export async function configureLauncher(files: ManagedFiles, root: string) {
   const path = join(root, packaged.appJson)
   const app = await readJson(path, 'OK-WW 启动器配置')
-  if (app.auto_start === true && 'update_method' in app) return
-  await writeFile(path, JSON.stringify({ ...app, auto_start: true, update_method: app.update_method ?? 'AUTO_UPDATE' }, null, 2))
+  const leaves: [KeyPath, unknown][] = []
+  if (app.auto_start !== true) leaves.push([['auto_start'], true])
+  if (!('update_method' in app)) leaves.push([['update_method'], 'AUTO_UPDATE'])
+  if (leaves.length) await files.persist(path, leaves)
+}
+
+export const launcherException: ContractException = {
+  kind: 'isolation.persistent',
+  summary: '打包版运行时会把 OK-WW 启动器配置 app.json 的「自动启动」(auto_start) 设为开启，未设置更新方式 (update_method) 时设为自动更新；运行结束后保留，单独打开 OK-WW 启动器时也会自动启动。',
+  reason: 'OK 框架的启动器只有在开启自动启动时才会不弹窗口直接拉起 OK-WW，MAS 无法通过参数或临时配置实现无窗口启动。',
+  scope: ['app.json#auto_start', 'app.json#update_method'],
 }
 
 export async function packagedArguments(root: string, account: Input) {

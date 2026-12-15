@@ -4,7 +4,7 @@ import type { Adapter, Script } from '@auto-mas/plugin-sdk/server/execution'
 import type { PluginFiles } from '@auto-mas/plugin-sdk/server/files'
 import type { Input } from '@auto-mas/plugin-sdk/server/ui'
 import { existingPath, requiredText, runObservedProcess } from '../../shared/game-plugins/native.ts'
-import { applyPatches, copyConfig, PackagedConfigs, readConfig, type Patches } from './okww-config.ts'
+import { applyPatches, copyConfig, patchPackagedConfigs, readConfig, type Patches } from './okww-config.ts'
 import { packaged, packagedArguments, configureLauncher, programRunning, startGame, stopProgram, waitProgramExit, type GameControl } from './okww-game.ts'
 import { RunVerdict } from './okww-log.ts'
 import { planDayFor } from './okww-plans.ts'
@@ -106,7 +106,6 @@ export function okwwRun(files: PluginFiles): Adapter {
     if (planned) options.log(`使用计划表「${planned.plan.name}」${slotLabel(planned.slot)}的任务设置`)
     const overrides: Patches = okwwOverrides(account)
     const work = await files.work()
-    let restore: (() => Promise<void>) | undefined
     let game: GameControl | undefined
     let root: string | undefined
     let ok = false
@@ -117,12 +116,13 @@ export function okwwRun(files: PluginFiles): Adapter {
         for (const program of [packaged.worker, packaged.exe]) {
           if (await programRunning(join(root, program), options.signal)) throw new Error('检测到 OK-WW 已在运行，请先关闭后再试')
         }
-        await configureLauncher(root)
-        const configs = await PackagedConfigs.open(files, root)
+        if (!options.files) throw new Error('宿主未提供托管文件会话，无法运行 OK-WW 打包版，请更新 AUTO-MAS')
+        await configureLauncher(options.files, root)
         launch = await okwwLaunch(config, account)
-        restore = await configs.begin(overrides, options.signal)
-        if (overrides.size) await checkAdditionalTasks(configs.live)
-        if (account.ifCustomArguments === true) await validateScheduledTask(configs.live, launch.args)
+        // The host puts the original configs back once the run returns.
+        const configs = await patchPackagedConfigs(options.files, root, overrides, options.signal)
+        if (overrides.size) await checkAdditionalTasks(configs)
+        if (account.ifCustomArguments === true) await validateScheduledTask(configs, launch.args)
       } else {
         const cwd = requiredText(config, 'installRoot', 'OK-WW 源码目录')
         const screenshots = await files.data('screenshots')
@@ -130,7 +130,7 @@ export function okwwRun(files: PluginFiles): Adapter {
         if (overrides.size) {
           await mkdir(scratch)
           await copyConfig(join(cwd, 'configs'), scratch)
-          await applyPatches(scratch, overrides, options.signal, false)
+          await applyPatches(scratch, overrides, options.signal)
           await checkAdditionalTasks(scratch)
         }
         launch = await okwwLaunch(config, account, { work, screenshots, configs: overrides.size ? scratch : undefined })
@@ -170,7 +170,6 @@ export function okwwRun(files: PluginFiles): Adapter {
       } catch (error) {
         options.log(`清理 OK-WW 进程失败：${stamp(error)}`)
       }
-      if (restore) await restore().catch(error => options.log(`还原 OK-WW 配置失败：${stamp(error)}`))
       await rm(work, { recursive: true, force: true })
     }
   }

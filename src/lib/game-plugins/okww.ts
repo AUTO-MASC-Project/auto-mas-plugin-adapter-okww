@@ -4,7 +4,8 @@ import type { AdapterSpec } from '@auto-mas/plugin-sdk/server/adapters'
 import type { Input } from '@auto-mas/plugin-sdk/server/ui'
 import { directoryField, existingPath, optionalText, prepareExecutable, requiredText, windowsOnly } from '../../shared/game-plugins/native.ts'
 import { nativeConfigurationComponents, type NativeConfigurationSource } from '../../shared/game-plugins/native-config.ts'
-import { gameFields, gameSection, packaged, prepareGame } from './okww-game.ts'
+import { packagedIdle } from './okww-config.ts'
+import { gameFields, gameSection, launcherException, packaged, prepareGame } from './okww-game.ts'
 import { observeLog, parseTaskLog } from './okww-log.ts'
 import { planComponents, plans } from './okww-plans.ts'
 import { editionOf, effectiveAccount, okwwLaunch, okwwRun, packagedRoot, validateScheduledTask } from './okww-run.ts'
@@ -56,6 +57,9 @@ function scriptFromLegacy(data: Input): Input {
 export function createOkww(files: PluginFiles): AdapterSpec {
   return {
     id: 'okww', title: '鸣潮 · OK-WW 日常 CLI', group: '游戏专项', supports: windowsOnly,
+    // The source edition reads a copied configuration from MASC's work folder; only the packaged edition writes its own folder.
+    isolation: { mode: 'managed', idle: packagedIdle },
+    exceptions: [launcherException],
     description: '运行 OK-WW 源码版（Python 环境）或打包版（ok-ww.exe）。账号可指定启动任务、绑定计划表并覆盖日常与战斗选项，可由 MAS 直启鸣潮客户端。',
     scriptFields: [
       { key: 'edition', label: 'OK-WW 安装形态', kind: 'select', default: 'source', options: [
