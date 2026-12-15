@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { Context } from 'cordis'
 import { store } from '@auto-mas/plugin-sdk/server/features'
+import { parseFields } from '@auto-mas/plugin-sdk/server/fields'
 import type { Component, Field, Input, UiRegistry } from '@auto-mas/plugin-sdk/server/ui'
 import { optionalText, requiredText } from '../../shared/game-plugins/native.ts'
 import { cleanPlanDay, migrateOkwwOptions, okwwPlanDayFields, validatePlanDay } from './okww-settings.ts'
@@ -67,21 +68,23 @@ function describe(day: Input) {
 // The plan editor keeps a flat list; account sections would push its trailing fields above the day settings.
 const dayFields: Field[] = okwwPlanDayFields.map(field => ({ ...field, section: undefined, default: undefined, hint: '留空沿用账号设置。' }))
 
+const planFormFields: Field[] = [
+  { key: 'planId', label: '计划表', kind: 'select', source: 'okww.plan.options', hint: '选「新建计划表」创建。账号在「OK-WW 计划表」中绑定后，每次运行按北京时间 04:00 换日取当天的覆写。' },
+  { key: 'name', label: '计划表名称', maxLength: 60, hint: '新建时必填，留空则保持原名称。' },
+  { key: 'mode', label: '计划模式', kind: 'select', options: (Object.keys(modeLabels) as PlanMode[]).map(value => ({ value, label: modeLabels[value] })), hint: '留空则保持原模式，新建默认按星期。' },
+  { key: 'rotateDays', label: '轮换天数', kind: 'number', min: 1, max: 31, step: 1, visibleWhen: { key: 'mode', equals: 'Rotate' } },
+  { key: 'slot', label: '要编辑的日期', kind: 'select', required: true, default: 'ALL', options: slotKeys.map(value => ({ value, label: slotLabel(value) })),
+    hint: '每天相同模式用「每天」，按星期用周一至周日，轮换模式用第 N 天。保存会替换该日期的全部覆写。刷取目标和 4C 首领目标须整组填写或整组留空。' },
+  ...dayFields,
+  { key: 'clear', label: '清除该日期的覆写', kind: 'boolean' },
+]
+
 export function planComponents(scriptId: string): Component[] {
   const fixed = { scriptId }
   return [
     { type: 'table', title: 'OK-WW 计划表', query: 'okww.plan.table',
       columns: [{ key: 'name', label: '计划表' }, { key: 'mode', label: '模式' }, { key: 'slot', label: '日期' }, { key: 'values', label: '覆写内容' }] },
-    { type: 'form', title: '编辑计划表（按天覆写任务设置）', action: 'okww.plan.save', fixed, result: true, fields: [
-      { key: 'planId', label: '计划表', kind: 'select', source: 'okww.plan.options', hint: '选「新建计划表」创建。账号在「OK-WW 计划表」中绑定后，每次运行按北京时间 04:00 换日取当天的覆写。' },
-      { key: 'name', label: '计划表名称', hint: '新建时必填，留空则保持原名称。' },
-      { key: 'mode', label: '计划模式', kind: 'select', options: (Object.keys(modeLabels) as PlanMode[]).map(value => ({ value, label: modeLabels[value] })), hint: '留空则保持原模式，新建默认按星期。' },
-      { key: 'rotateDays', label: '轮换天数（1–31）', kind: 'number', visibleWhen: { key: 'mode', equals: 'Rotate' } },
-      { key: 'slot', label: '要编辑的日期', kind: 'select', required: true, default: 'ALL', options: slotKeys.map(value => ({ value, label: slotLabel(value) })),
-        hint: '每天相同模式用「每天」，按星期用周一至周日，轮换模式用第 N 天。保存会替换该日期的全部覆写。刷取目标和 4C 首领目标须整组填写或整组留空。' },
-      ...dayFields,
-      { key: 'clear', label: '清除该日期的覆写', kind: 'boolean' },
-    ], submitLabel: '保存计划表' },
+    { type: 'form', title: '编辑计划表（按天覆写任务设置）', action: 'okww.plan.save', fixed, result: true, fields: planFormFields, submitLabel: '保存计划表' },
     { type: 'form', title: '删除计划表', action: 'okww.plan.delete', fixed, result: true, fields: [
       { key: 'planId', label: '计划表', kind: 'select', source: 'okww.plans', required: true },
       { key: 'confirmed', label: '确认删除（绑定它的账号运行时会报错，需改选）', kind: 'boolean' }], submitLabel: '删除计划表' },
@@ -130,7 +133,8 @@ export function registerPlans(ctx: Context) {
       'okww.plan.options': () => [{ value: '', label: '新建计划表' }, ...plans.list().map(plan => ({ value: plan.id, label: plan.name }))],
       'okww.plan.table': table,
     }, {
-      'okww.plan.save': input => {
+      'okww.plan.save': raw => {
+        const input = parseFields(planFormFields, raw)
         const planId = optionalText(input, 'planId')
         const existing = planId ? plans.get(planId) : undefined
         if (planId && !existing) throw new Error('计划表不存在')

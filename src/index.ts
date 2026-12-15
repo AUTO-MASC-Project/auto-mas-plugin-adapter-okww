@@ -1,6 +1,6 @@
 import { adapterFeature } from '@auto-mas/plugin-sdk/server/adapters'
 import type { FeatureRuntime } from '@auto-mas/plugin-sdk/server/features'
-import { registerNativeConfiguration } from './shared/game-plugins/native-config.ts'
+import { registerNativeConfiguration } from '@auto-mas/plugin-sdk/server/native-config'
 import { createOkww, okwwNativeConfiguration } from './lib/game-plugins/okww.ts'
 import { registerPlans } from './lib/game-plugins/okww-plans.ts'
 
