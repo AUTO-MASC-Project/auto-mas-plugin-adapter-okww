@@ -5,7 +5,7 @@ import type { PluginFiles } from '@auto-mas/plugin-sdk/server/files'
 import type { Input } from '@auto-mas/plugin-sdk/server/ui'
 import { existingPath, requiredText, runObservedProcess } from '../../shared/game-plugins/native.ts'
 import { applyPatches, copyConfig, patchPackagedConfigs, readConfig, type Patches } from './okww-config.ts'
-import { packaged, packagedArguments, configureLauncher, programRunning, startGame, stopProgram, waitProgramExit, type GameControl } from './okww-game.ts'
+import { packaged, packagedArguments, configureLauncher, programRunning, stopProgram, waitProgramExit } from './okww-game.ts'
 import { RunVerdict } from './okww-log.ts'
 import { planDayFor } from './okww-plans.ts'
 import { slotLabel } from './okww-plans.ts'
@@ -106,7 +106,6 @@ export function okwwRun(files: PluginFiles): Adapter {
     if (planned) options.log(`使用计划表「${planned.plan.name}」${slotLabel(planned.slot)}的任务设置`)
     const overrides: Patches = okwwOverrides(account)
     const work = await files.work()
-    let game: GameControl | undefined
     let root: string | undefined
     let ok = false
     try {
@@ -136,8 +135,6 @@ export function okwwRun(files: PluginFiles): Adapter {
         launch = await okwwLaunch(config, account, { work, screenshots, configs: overrides.size ? scratch : undefined })
       }
 
-      if (process.platform === 'win32') game = await startGame(config, options.log, options.signal)
-
       const verdict = new RunVerdict(account.ifCustomArguments === true)
       const observation = {
         consume(line: string) { verdict.line(line) },
@@ -160,12 +157,6 @@ export function okwwRun(files: PluginFiles): Adapter {
         if (root) {
           if (!ok || options.signal.aborted) await stopWorkers(root)
           else if (!await waitProgramExit(join(root, packaged.worker), 30)) await stopWorkers(root)
-        }
-        if (game && process.platform === 'win32') {
-          // The next account must not reuse a window that is still closing.
-          if (ok && !options.signal.aborted) {
-            if (!await waitProgramExit(game.path, 90)) await stopProgram(game.path)
-          } else if (game.started) await stopProgram(game.path)
         }
       } catch (error) {
         options.log(`清理 OK-WW 进程失败：${stamp(error)}`)

@@ -1,10 +1,9 @@
-import { execFile, spawn } from 'node:child_process'
+import { execFile } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
-import { basename, join } from 'node:path'
+import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { ContractException, KeyPath, ManagedFiles } from '@auto-mas/plugin-sdk/server/adapters'
-import type { Field, Input } from '@auto-mas/plugin-sdk/server/ui'
-import { existingPath, optionalText } from '../../shared/game-plugins/native.ts'
+import type { Input } from '@auto-mas/plugin-sdk/server/ui'
 import { okwwRunArguments } from './okww-settings.ts'
 
 // Packaged OK-WW layout (AutoProxy.py), relative to the folder that holds ok-ww.exe.
@@ -112,63 +111,4 @@ export const launcherException: ContractException = {
 
 export async function packagedArguments(root: string, account: Input) {
   return account.ifCustomArguments === true ? okwwRunArguments(account) : okwwRunArguments(account, await dailyTaskArgument(root))
-}
-
-// Game control (Game.* in OkwwConfig). Only the direct client start is supported; the launcher start needs OCR.
-
-export const gameSection = '游戏启动'
-export const gameFields: Field[] = ([
-  { key: 'gameEnabled', label: '由 MAS 启动鸣潮', kind: 'boolean', default: false,
-    hint: '运行前若鸣潮未打开则直接启动客户端，失败或中止时关闭游戏。关闭时由 OK-WW 自行启动。' },
-  { key: 'gamePath', label: '鸣潮客户端 Client-Win64-Shipping.exe', kind: 'hostpath', visibleWhen: { key: 'gameEnabled', equals: true },
-    hint: '一般位于游戏目录的 Client\\Binaries\\Win64 下。暂不支持经官方启动器识图进入。' },
-  { key: 'gameArguments', label: '鸣潮启动参数', maxLength: 8192, visibleWhen: { key: 'gameEnabled', equals: true },
-    hint: '未指定 -krqlv 时自动追加 -krqlv=hd。含空格的参数用引号包住。' },
-  { key: 'gameWait', label: '等待游戏启动（秒）', kind: 'number', default: 60, min: 0, max: 9999, step: 1, visibleWhen: { key: 'gameEnabled', equals: true } },
-] satisfies Field[]).map(field => ({ ...field, section: gameSection }))
-
-export async function prepareGame(input: Input) {
-  if (input.gameEnabled !== true) return { gameEnabled: false }
-  const path = await existingPath(optionalText(input, 'gamePath'), '鸣潮客户端', false).catch(error => {
-    if (!optionalText(input, 'gamePath')) throw new Error('请选择鸣潮客户端 Client-Win64-Shipping.exe')
-    throw error
-  })
-  if (basename(path).toLowerCase() !== clientName.toLowerCase()) throw new Error(`鸣潮客户端须为 ${clientName}`)
-  const wait = input.gameWait === undefined || input.gameWait === '' ? 60 : Number(input.gameWait)
-  if (!Number.isInteger(wait) || wait < 0 || wait > 9999) throw new Error('等待游戏启动需在 0–9999 秒之间')
-  const gameArguments = optionalText(input, 'gameArguments')
-  clientArguments(gameArguments)
-  return { gameEnabled: true, gamePath: path, gameArguments, gameWait: wait }
-}
-
-export function clientArguments(raw: string) {
-  const args = raw ? okwwRunArguments({ ifCustomArguments: true, customArguments: raw }) : []
-  return args.some(arg => arg.toLowerCase().startsWith('-krqlv=')) ? args : [...args, '-krqlv=hd']
-}
-
-export type GameControl = { path: string; started: boolean }
-
-/** Starts the client unless it already runs, then waits the configured time. */
-export async function startGame(config: Input, log: (line: string) => void, signal: AbortSignal): Promise<GameControl | undefined> {
-  if (config.gameEnabled !== true) return undefined
-  const path = optionalText(config, 'gamePath')
-  if (!path) throw new Error('请选择鸣潮客户端 Client-Win64-Shipping.exe')
-  if (await programRunning(path, signal)) {
-    log('鸣潮已在运行，跳过启动游戏')
-    return { path, started: false }
-  }
-  const args = clientArguments(optionalText(config, 'gameArguments'))
-  log(`启动鸣潮客户端：${args.join(' ')}`)
-  const child = spawn(path, args, { cwd: join(path, '..'), detached: true, stdio: 'ignore', shell: false, windowsHide: false })
-  await new Promise<void>((resolve, reject) => {
-    child.once('spawn', resolve)
-    child.once('error', error => reject(new Error('无法启动鸣潮客户端', { cause: error })))
-  })
-  child.unref()
-  const wait = typeof config.gameWait === 'number' ? config.gameWait : 60
-  if (wait > 0) {
-    log(`等待鸣潮启动 ${wait} 秒`)
-    await sleep(wait * 1000, undefined, { signal })
-  }
-  return { path, started: true }
 }

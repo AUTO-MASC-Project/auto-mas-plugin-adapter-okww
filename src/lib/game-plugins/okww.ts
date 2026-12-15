@@ -1,11 +1,11 @@
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import type { PluginFiles } from '@auto-mas/plugin-sdk/server/files'
 import type { AdapterSpec } from '@auto-mas/plugin-sdk/server/adapters'
 import type { Input } from '@auto-mas/plugin-sdk/server/ui'
 import { directoryField, existingPath, optionalText, prepareExecutable, requiredText, windowsOnly } from '../../shared/game-plugins/native.ts'
 import { nativeConfigurationComponents, type NativeConfigurationSource } from '@auto-mas/plugin-sdk/server/native-config'
 import { packagedIdle } from './okww-config.ts'
-import { gameFields, gameSection, launcherException, packaged, prepareGame } from './okww-game.ts'
+import { clientName, launcherException, packaged } from './okww-game.ts'
 import { observeLog, parseTaskLog } from './okww-log.ts'
 import { planComponents, plans } from './okww-plans.ts'
 import { editionOf, effectiveAccount, okwwLaunch, okwwRun, packagedRoot, validateScheduledTask } from './okww-run.ts'
@@ -42,16 +42,12 @@ function scriptFromLegacy(data: Input): Input {
   const result: Input = { edition: 'packaged' }
   const root = absolute(text(record(data.Info).RootPath))
   if (root) result.installRoot = root
-  const game = record(data.Game)
-  const client = absolute(text(game.ClientPath))
-  if (game.Enabled === true && client && /[\\/]Client-Win64-Shipping\.exe$/u.test(client)) {
-    result.gameEnabled = true
-    result.gamePath = client
-    const args = text(game.Arguments)
-    if (args) result.gameArguments = args
-    if (typeof game.WaitTime === 'number' && Number.isInteger(game.WaitTime) && game.WaitTime >= 0 && game.WaitTime <= 9999) result.gameWait = game.WaitTime
-  }
   return result
+}
+
+/** The client needs a quality level; `-krqlv=hd` is added unless the profile sets one. */
+function clientArguments(args: string[]) {
+  return args.some(arg => arg.toLowerCase().startsWith('-krqlv=')) ? args : [...args, '-krqlv=hd']
 }
 
 export function createOkww(files: PluginFiles): AdapterSpec {
@@ -60,19 +56,23 @@ export function createOkww(files: PluginFiles): AdapterSpec {
     // The source edition reads a copied configuration from MASC's work folder; only the packaged edition writes its own folder.
     isolation: { mode: 'managed', idle: packagedIdle },
     exceptions: [launcherException],
-    description: '运行 OK-WW 源码版（Python 环境）或打包版（ok-ww.exe）。账号可指定启动任务、绑定计划表并覆盖日常与战斗选项，可由 MAS 直启鸣潮客户端。',
+    targets: {
+      supports: [{ kind: 'pc' }, { kind: 'other', note: '由 OK-WW 自行启动游戏' }],
+      // OK-WW looks for the client window as soon as it starts; the original waited for the client before starting it.
+      window: () => true,
+      // OK-WW exits the game itself after its daily run; the next account must not reuse a window that is still closing.
+      exitGraceSeconds: 90,
+      beforeLaunch: async plan => ({ args: clientArguments(plan.game?.args ?? []) }),
+    },
+    description: '运行 OK-WW 源码版（Python 环境）或打包版（ok-ww.exe）。账号可指定启动任务、绑定计划表并覆盖日常与战斗选项，可由 MAS 按游戏配置启动鸣潮客户端，游戏配置的「就绪后等待」建议设为 60 秒。',
     scriptFields: [
       { key: 'edition', label: 'OK-WW 安装形态', kind: 'select', default: 'source', options: [
         { value: 'source', label: '源码版（main.py + 虚拟环境 python.exe）' }, { value: 'packaged', label: '打包版（目录内含 ok-ww.exe）' },
       ], hint: '源码版还需选择 python.exe；打包版只需选择含 ok-ww.exe 的目录，账号覆写运行后会还原。' },
       directoryField('installRoot', 'OK-WW 目录（源码目录，或含 ok-ww.exe 的目录）'),
       { key: 'command', label: 'OK-WW 虚拟环境的 python.exe（仅源码版）', kind: 'hostpath' },
-      ...gameFields,
     ],
-    scriptSections: [
-      { title: '专项配置', description: 'OK-WW 的安装形态和路径。' },
-      { title: gameSection, description: '由 MAS 直接启动鸣潮客户端；关闭时由 OK-WW 自行启动。' },
-    ],
+    scriptSections: [{ title: '专项配置', description: 'OK-WW 的安装形态和路径。' }],
     accountFields: okwwAccountFields,
     accountSections: okwwAccountSections,
     runDefaults: { attempts: 3, idleMinutes: 60 },
@@ -95,17 +95,21 @@ export function createOkww(files: PluginFiles): AdapterSpec {
         await validateScheduledTask(editionOf(config) === 'packaged' ? join(root, packaged.configs) : join(root, 'configs'), args)
       }
     },
+    validateRun(script) {
+      if (script.target?.kind === 'pc' && basename(script.target.game?.command ?? '').toLowerCase() !== clientName.toLowerCase()) {
+        throw new Error(`鸣潮游戏配置须直接启动 ${clientName}`)
+      }
+    },
     detailComponents: script => [...planComponents(script.id), ...nativeConfigurationComponents('okww', script)],
     prepare: async input => {
-      const game = await prepareGame(input)
       if (editionOf(input) === 'packaged') {
         const installRoot = await packagedRoot(input)
-        return { edition: 'packaged', installRoot, ...game }
+        return { edition: 'packaged', installRoot }
       }
       const { command } = await prepareExecutable(input, 'OK-WW 虚拟环境的 python.exe', ['python.exe'])
       const installRoot = await existingPath(requiredText(input, 'installRoot', 'OK-WW 源码目录'), 'OK-WW 源码目录', true)
       await okwwLaunch({ command, installRoot })
-      return { edition: 'source', command, installRoot, ...game }
+      return { edition: 'source', command, installRoot }
     },
     run: okwwRun(files),
   }
