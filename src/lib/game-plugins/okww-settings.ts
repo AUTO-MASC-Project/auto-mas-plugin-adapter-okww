@@ -1,6 +1,15 @@
+import type { ContractException } from '@auto-mas/plugin-sdk/server/adapters'
 import type { Field, FieldCondition, FormSection, Input } from '@auto-mas/plugin-sdk/server/ui'
 
 type OptionValue = string | number | boolean | string[]
+
+/** The `echoBoss` names are written into the plugin; OK-WW has no readable boss list (docs/contracts/options.md §2.10). */
+export const echoBossException: ContractException = {
+  kind: 'option.hardcoded',
+  summary: '「指定首领」的可选首领列表写在插件里，OK-WW 新增首领后需要更新插件才能选到。',
+  reason: 'OK-WW 配置只保存英文首领名，脚本没有可读的名称表。',
+  scope: ['echoBoss'],
+}
 
 type Setting = {
   field: Field
@@ -112,7 +121,8 @@ export const okwwAccountSections: FormSection[] = [
   { title: '月卡', description: '月卡弹窗检查。', collapsed: true },
 ]
 
-export const okwwPlanField: Field = { key: 'okwwPlan', label: 'OK-WW 计划表', kind: 'select', source: 'okww.plans',
+export const okwwPlanField: Field = { key: 'okwwPlan', label: 'OK-WW 计划表', kind: 'select',
+  options: [{ value: '', label: '不绑定（使用账号设置）' }], source: 'okww.plans',
   hint: '留空使用本账号的下列设置。绑定后按北京时间 04:00 换日取当天设置，计划里填写的项目优先。' }
 
 export const okwwAccountFields: Field[] = [

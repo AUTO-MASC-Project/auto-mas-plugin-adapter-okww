@@ -9,7 +9,7 @@ import { clientName, launcherException, packaged } from './okww-game.ts'
 import { observeLog, parseTaskLog } from './okww-log.ts'
 import { planComponents, plans } from './okww-plans.ts'
 import { editionOf, effectiveAccount, okwwLaunch, okwwRun, packagedRoot, validateScheduledTask } from './okww-run.ts'
-import { migrateOkwwOptions, okwwAccountFields, okwwAccountSections, okwwOverrides, okwwRunArguments } from './okww-settings.ts'
+import { echoBossException, migrateOkwwOptions, okwwAccountFields, okwwAccountSections, okwwOverrides, okwwRunArguments } from './okww-settings.ts'
 
 export async function okwwNativeConfiguration(input: Input): Promise<NativeConfigurationSource> {
   if (editionOf(input) === 'packaged') {
@@ -55,7 +55,7 @@ export function createOkww(files: PluginFiles): AdapterSpec {
     id: 'okww', title: '鸣潮 · OK-WW 日常 CLI', group: '游戏专项', supports: windowsOnly,
     // The source edition reads a copied configuration from MASC's work folder; only the packaged edition writes its own folder.
     isolation: { mode: 'managed', idle: packagedIdle },
-    exceptions: [launcherException],
+    exceptions: [launcherException, echoBossException],
     targets: {
       supports: [{ kind: 'pc' }, { kind: 'other', note: '由 OK-WW 自行启动游戏' }],
       // OK-WW looks for the client window as soon as it starts; the original waited for the client before starting it.

@@ -69,7 +69,7 @@ function describe(day: Input) {
 const dayFields: Field[] = okwwPlanDayFields.map(field => ({ ...field, section: undefined, default: undefined, hint: '留空沿用账号设置。' }))
 
 const planFormFields: Field[] = [
-  { key: 'planId', label: '计划表', kind: 'select', source: 'okww.plan.options', hint: '选「新建计划表」创建。账号在「OK-WW 计划表」中绑定后，每次运行按北京时间 04:00 换日取当天的覆写。' },
+  { key: 'planId', label: '计划表', kind: 'select', options: [{ value: '', label: '新建计划表' }], source: 'okww.plans', hint: '选「新建计划表」创建。账号在「OK-WW 计划表」中绑定后，每次运行按北京时间 04:00 换日取当天的覆写。' },
   { key: 'name', label: '计划表名称', maxLength: 60, hint: '新建时必填，留空则保持原名称。' },
   { key: 'mode', label: '计划模式', kind: 'select', options: (Object.keys(modeLabels) as PlanMode[]).map(value => ({ value, label: modeLabels[value] })), hint: '留空则保持原模式，新建默认按星期。' },
   { key: 'rotateDays', label: '轮换天数', kind: 'number', min: 1, max: 31, step: 1, visibleWhen: { key: 'mode', equals: 'Rotate' } },
@@ -128,9 +128,10 @@ export function registerPlans(ctx: Context) {
       if (!days.length) return [{ id: plan.id, name: plan.name, mode, slot: '—', values: '尚未设置覆写，沿用账号设置' }]
       return days.map(slot => ({ id: `${plan.id}:${slot}`, name: plan.name, mode, slot: slotLabel(slot), values: describe(plan.slots[slot]) }))
     })
+    // Only real plans; the "none" and "new" entries are static options of the fields using this source.
+    ui.optionSource(scope, 'okww.plans', { adapter: 'okww', cache: false,
+      resolve: () => plans.list().map(plan => ({ value: plan.id, label: plan.name })) })
     ui.scope(scope, undefined, {
-      'okww.plans': () => [{ value: '', label: '不绑定（使用账号设置）' }, ...plans.list().map(plan => ({ value: plan.id, label: plan.name }))],
-      'okww.plan.options': () => [{ value: '', label: '新建计划表' }, ...plans.list().map(plan => ({ value: plan.id, label: plan.name }))],
       'okww.plan.table': table,
     }, {
       'okww.plan.save': raw => {
