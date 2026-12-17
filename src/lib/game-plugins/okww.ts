@@ -1,15 +1,16 @@
 import { basename, join } from 'node:path'
 import type { PluginFiles } from '@auto-mas/plugin-sdk/server/files'
 import type { AdapterSpec } from '@auto-mas/plugin-sdk/server/adapters'
+import { gameDay, serverClock, type GameClock } from '@auto-mas/plugin-sdk/server/game-clock'
+import { anchorFromOrdinal, type PlanBody, type PlanSlot } from '@auto-mas/plugin-sdk/server/plans'
 import type { Input } from '@auto-mas/plugin-sdk/server/ui'
-import { directoryField, existingPath, optionalText, prepareExecutable, requiredText, windowsOnly } from '../../shared/game-plugins/native.ts'
+import { directoryField, existingPath, prepareExecutable, requiredText, windowsOnly } from '../../shared/game-plugins/native.ts'
 import { nativeConfigurationComponents, type NativeConfigurationSource } from '@auto-mas/plugin-sdk/server/native-config'
 import { packagedIdle } from './okww-config.ts'
 import { clientName, launcherException, packaged } from './okww-game.ts'
 import { observeLog, parseTaskLog } from './okww-log.ts'
-import { planComponents, plans } from './okww-plans.ts'
-import { editionOf, effectiveAccount, okwwLaunch, okwwRun, packagedRoot, validateScheduledTask } from './okww-run.ts'
-import { echoBossException, migrateOkwwOptions, okwwAccountFields, okwwAccountSections, okwwOverrides, okwwRunArguments } from './okww-settings.ts'
+import { editionOf, okwwLaunch, okwwRun, packagedRoot, validateScheduledTask } from './okww-run.ts'
+import { echoBossException, migrateOkwwOptions, okwwAccountFields, okwwAccountSections, okwwOverrides, okwwPlannableKeys, okwwRunArguments } from './okww-settings.ts'
 
 export async function okwwNativeConfiguration(input: Input): Promise<NativeConfigurationSource> {
   if (editionOf(input) === 'packaged') {
@@ -33,9 +34,44 @@ function accountFromLegacy(data: Input): Input {
     const args = text(task.CustomArguments)
     if (args) { result.ifCustomArguments = true; result.customArguments = args }
   }
-  const plan = text(record(data.Info).PlanMode)
-  if (plan && plan !== 'Fixed') result.okwwPlan = plan
   return result
+}
+
+const clock: GameClock = serverClock('国服', 8, 4)
+
+const legacyWeekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+
+/** One day of an OkwwPlanConfig as plan values. Values that no longer fit are dropped, so the day inherits them. */
+function legacySlot(config: Input, name: string): PlanSlot | undefined {
+  const key = record(record(config[name]).Key)
+  const configs = record(key.Configs)
+  const values = migrateOkwwOptions({ Task: { ...key, NativeConfigs: configs, DailyConfig: configs['DailyTask.json'], FarmEchoConfig: configs['FarmEchoTask.json'] } })
+  const account: Input = Object.fromEntries(Object.entries(values).filter(([field]) => okwwPlannableKeys.has(field)))
+  if (account.additionalTasksMode !== 'choose') delete account.additionalTasks
+  return Object.keys(account).length ? { account } : undefined
+}
+
+/** Converts an original OkwwPlanConfig (ALL / Weekly / Rotate) into a MASC plan; rotation keeps today's day number. */
+function planFromLegacy(config: Input): PlanBody {
+  const info = record(config.Info)
+  const mode = (['ALL', 'Weekly', 'Rotate'] as const).find(value => value === info.Mode) ?? 'Weekly'
+  const name = typeof info.Name === 'string' && info.Name.trim() ? info.Name.trim().slice(0, 60) : undefined
+  const days: Record<string, PlanSlot> = {}
+  const add = (key: string, slot: string) => {
+    const values = legacySlot(config, slot)
+    if (values) days[key] = values
+  }
+  const rotateDays = Number.isInteger(info.RotateDays) && (info.RotateDays as number) >= 1 && (info.RotateDays as number) <= 31 ? info.RotateDays as number : 7
+  // A one-day rotation is the same every day.
+  if (mode === 'ALL' || (mode === 'Rotate' && rotateDays === 1)) {
+    return { name, cycle: { kind: 'fixed' }, base: legacySlot(config, mode === 'ALL' ? 'ALL' : 'Day1') ?? {}, days: {}, dates: {} }
+  }
+  if (mode === 'Weekly') {
+    legacyWeekdays.forEach((slot, weekday) => add(String(weekday), slot))
+    return { name, cycle: { kind: 'weekly' }, base: {}, days, dates: {} }
+  }
+  for (let index = 1; index <= rotateDays; index++) add(String(index), `Day${index}`)
+  return { name, cycle: { kind: 'rotate', length: rotateDays, anchor: anchorFromOrdinal(rotateDays, gameDay(clock)) }, base: {}, days, dates: {} }
 }
 
 function scriptFromLegacy(data: Input): Input {
@@ -64,7 +100,7 @@ export function createOkww(files: PluginFiles): AdapterSpec {
       exitGraceSeconds: 90,
       beforeLaunch: async plan => ({ args: clientArguments(plan.game?.args ?? []) }),
     },
-    description: '运行 OK-WW 源码版（Python 环境）或打包版（ok-ww.exe）。账号可指定启动任务、绑定计划表并覆盖日常与战斗选项，可由 MAS 按游戏配置启动鸣潮客户端，游戏配置的「就绪后等待」建议设为 60 秒。',
+    description: '运行 OK-WW 源码版（Python 环境）或打包版（ok-ww.exe）。账号可指定启动任务并覆盖日常与战斗选项，这些选项可在 MASC 计划表中按天覆盖（北京时间 04:00 换日）；可由 MAS 按游戏配置启动鸣潮客户端，游戏配置的「就绪后等待」建议设为 60 秒。',
     scriptFields: [
       { key: 'edition', label: 'OK-WW 安装形态', kind: 'select', default: 'source', options: [
         { value: 'source', label: '源码版（main.py + 虚拟环境 python.exe）' }, { value: 'packaged', label: '打包版（目录内含 ok-ww.exe）' },
@@ -79,17 +115,14 @@ export function createOkww(files: PluginFiles): AdapterSpec {
     parseTaskLog,
     observeLog: () => observeLog(),
     fromLegacy: (legacy, scope) => scope === 'account' ? accountFromLegacy(record(legacy.config)) : scriptFromLegacy(record(legacy.config)),
-    accountTags(_config, account) {
-      const id = optionalText(account, 'okwwPlan')
-      if (!id) return []
-      const plan = plans.get(id)
-      return [{ text: plan ? `计划表：${plan.name}` : '计划表不存在', tone: plan ? 'info' : 'warning' }]
+    gameClock: clock,
+    plans: {
+      fromLegacy: (legacy, scope) => scope === 'plan' && legacy.type === 'OkwwPlanConfig' ? planFromLegacy(record(legacy.config)) : undefined,
     },
     async validateAccount(script, account) {
-      const { account: merged } = effectiveAccount(account)
-      okwwOverrides(merged)
-      const args = okwwRunArguments(merged)
-      if (merged.ifCustomArguments === true) {
+      okwwOverrides(account)
+      const args = okwwRunArguments(account)
+      if (account.ifCustomArguments === true) {
         const config = script.adapterConfig as Input ?? {}
         const root = requiredText(config, 'installRoot', 'OK-WW 目录')
         await validateScheduledTask(editionOf(config) === 'packaged' ? join(root, packaged.configs) : join(root, 'configs'), args)
@@ -100,7 +133,7 @@ export function createOkww(files: PluginFiles): AdapterSpec {
         throw new Error(`鸣潮游戏配置须直接启动 ${clientName}`)
       }
     },
-    detailComponents: script => [...planComponents(script.id), ...nativeConfigurationComponents('okww', script)],
+    detailComponents: script => nativeConfigurationComponents('okww', script),
     prepare: async input => {
       if (editionOf(input) === 'packaged') {
         const installRoot = await packagedRoot(input)

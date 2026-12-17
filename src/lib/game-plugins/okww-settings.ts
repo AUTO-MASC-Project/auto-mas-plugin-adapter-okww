@@ -114,77 +114,27 @@ const taskFields: Field[] = ([
 ] satisfies Field[]).map((field): Field => ({ ...field, section: dailySection })).concat(advanced.map(setting => ({ ...setting.field, section: sectionByFile[setting.file] })))
 
 export const okwwAccountSections: FormSection[] = [
-  { title: '专项配置', description: '启动参数和计划表。下列分组留空时沿用 OK-WW 原生配置。' },
+  { title: '专项配置', description: '启动参数。下列分组留空时沿用 OK-WW 原生配置，可在计划表中按天覆盖。' },
   { title: dailySection, description: '日常体力用途和日常后的附加任务。' },
   { title: '刷取声骸', description: '4C 声骸的传送目标、刷取次数和战斗选项。', collapsed: true },
   { title: '战斗与角色', description: '自动战斗和角色专属设置。', collapsed: true },
   { title: '月卡', description: '月卡弹窗检查。', collapsed: true },
 ]
 
-export const okwwPlanField: Field = { key: 'okwwPlan', label: 'OK-WW 计划表', kind: 'select',
-  options: [{ value: '', label: '不绑定（使用账号设置）' }], source: 'okww.plans',
-  hint: '留空使用本账号的下列设置。绑定后按北京时间 04:00 换日取当天设置，计划里填写的项目优先。' }
+// Every native override can change by day through a MASC plan (docs/contracts/plans.md). Launch arguments and the
+// per-task "exit after task" switch stay with the account, as the original keeps them out of plans.
+const unplanned = new Set(['echoExit'])
 
 export const okwwAccountFields: Field[] = [
   { key: 'ifCustomArguments', label: '自定义 OK-WW 启动参数', kind: 'boolean', default: false },
   { key: 'customArguments', label: 'OK-WW 启动参数', kind: 'textarea', maxLength: 8192,
     visibleWhen: { key: 'ifCustomArguments', equals: true },
     hint: '例如 -t DailyTask -e。调度依赖任务完成后退出，请带上 -e（--exit）。含空格的参数用引号包住。' },
-  okwwPlanField,
-  ...taskFields,
+  ...taskFields.map(field => unplanned.has(field.key) ? field : { ...field, plannable: true }),
 ]
 
-// A plan day carries the same native overrides as an account. Launch arguments, the plan link and the
-// per-task "exit after task" switch stay with the account, as the original keeps them out of plans.
-const planExcluded = new Set(['echoExit'])
-export const okwwPlanDayFields: Field[] = taskFields.filter(field => !planExcluded.has(field.key))
-const planDayKeys = new Set(okwwPlanDayFields.map(field => field.key))
-
-const blank = (value: unknown) => value === undefined || value === null || value === '' || (Array.isArray(value) && !value.length)
-
-/** Keeps only the plan-day fields that carry a value. Blank means "inherit". */
-export function cleanPlanDay(input: Input): Input {
-  const result: Input = {}
-  for (const [key, value] of Object.entries(input)) {
-    if (!planDayKeys.has(key)) continue
-    if (key === 'additionalTasksMode' ? value === 'inherit' || blank(value) : blank(value)) continue
-    result[key] = value
-  }
-  if (result.additionalTasksMode !== 'choose') delete result.additionalTasks
-  return result
-}
-
-/** Plan values win over the account for every field the plan sets. */
-export function applyPlanDay(account: Input, day: Input): Input {
-  const plan = cleanPlanDay(day)
-  const merged: Input = { ...account, ...plan }
-  if (plan.additionalTasksMode === undefined) return merged
-  if (plan.additionalTasksMode !== 'choose') delete merged.additionalTasks
-  return merged
-}
-
-const planTargets = [
-  { root: 'farmTarget', label: '日常刷取目标', required: [] as string[],
-    modes: { 'Tacet Suppression': 'tacetDomain', 'Forgery Challenge': 'forgeryDomain', 'Simulation Challenge': 'material' } as Record<string, string> },
-  { root: 'echoBossTarget', label: '4C 首领目标', required: ['echoBoss'],
-    modes: { No: '', 'Weekly Challenge': 'weeklyBoss', 'Boss Challenge': 'challengeBoss', 'Special Nightmare': 'specialNightmare' } as Record<string, string> },
-]
-
-/** Rejects a day that sets only part of a target, so it never mixes with the account's own target. */
-export function validatePlanDay(input: Input) {
-  const day = cleanPlanDay(input)
-  okwwOverrides(day)
-  for (const { root, label, required, modes } of planTargets) {
-    const related = [root, ...required, ...Object.values(modes).filter(Boolean)]
-    if (root === 'echoBossTarget') related.push('echoBossLevel')
-    if (!related.some(key => day[key] !== undefined)) continue
-    const mode = day[root]
-    const active = typeof mode === 'string' && Object.hasOwn(modes, mode)
-      ? [...required, ...(modes[mode] ? [modes[mode]] : []), ...(root === 'echoBossTarget' && mode !== 'No' ? ['echoBossLevel'] : [])] : undefined
-    if (!active || active.some(key => day[key] === undefined)) throw new Error(`计划表的${label}配置不完整，请一起设置或全部留空以继承账号`)
-  }
-  return day
-}
+/** Keys a plan may set: the plannable account fields. */
+export const okwwPlannableKeys = new Set(okwwAccountFields.filter(field => field.plannable).map(field => field.key))
 
 export function okwwRunArguments(account: Input, dailyTask = 'DailyTask'): string[] {
   if (account.ifCustomArguments !== true) return ['-t', dailyTask, '-e']

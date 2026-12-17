@@ -7,9 +7,7 @@ import { existingPath, requiredText, runObservedProcess } from '../../shared/gam
 import { applyPatches, copyConfig, patchPackagedConfigs, readConfig, type Patches } from './okww-config.ts'
 import { packaged, packagedArguments, configureLauncher, programRunning, stopProgram, waitProgramExit } from './okww-game.ts'
 import { RunVerdict } from './okww-log.ts'
-import { planDayFor } from './okww-plans.ts'
-import { slotLabel } from './okww-plans.ts'
-import { applyPlanDay, okwwOverrides, okwwRunArguments, okwwScheduledTask, validateOkwwAdditionalTasks } from './okww-settings.ts'
+import { okwwOverrides, okwwRunArguments, okwwScheduledTask, validateOkwwAdditionalTasks } from './okww-settings.ts'
 
 export type Edition = 'source' | 'packaged'
 export const editionOf = (config: Input): Edition => config.edition === 'packaged' ? 'packaged' : 'source'
@@ -79,12 +77,6 @@ async function checkAdditionalTasks(directory: string) {
 
 const stamp = (error: unknown) => error instanceof Error ? error.message : String(error)
 
-/** Account settings of the day: the bound plan wins over the account where it sets a value. */
-export function effectiveAccount(account: Input, now = new Date()) {
-  const planned = planDayFor(account, now)
-  return { account: planned ? applyPlanDay(account, planned.day) : account, planned }
-}
-
 function workerLinger(root: string) {
   const started = Date.now()
   let seen = false
@@ -102,8 +94,8 @@ export function okwwRun(files: PluginFiles): Adapter {
   return async (script: Script, options) => {
     options.signal.throwIfAborted()
     const config = script.adapterConfig as Input ?? {}
-    const { account, planned } = effectiveAccount(script.accountConfig as Input ?? {})
-    if (planned) options.log(`使用计划表「${planned.plan.name}」${slotLabel(planned.slot)}的任务设置`)
+    // The host has already merged today's plan values into the account configuration.
+    const account = script.accountConfig as Input ?? {}
     const overrides: Patches = okwwOverrides(account)
     const work = await files.work()
     let root: string | undefined
