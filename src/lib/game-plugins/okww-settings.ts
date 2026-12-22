@@ -56,11 +56,16 @@ const additionalTasks = [
   { value: 'Teleport and Farm 4C Echo', label: '传送并刷取 4C 声骸' },
 ]
 
+const farmTargets = ['Tacet Suppression', 'Forgery Challenge', 'Simulation Challenge']
+const bossTargets = ['No', 'Weekly Challenge', 'Boss Challenge', 'Special Nightmare']
+/** Shown unless the parent picks another value: a blank parent inherits OK-WW's own, which may be this one. */
+const otherThan = (key: string, values: string[], value: string): FieldCondition => ({ not: { key, in: values.filter(item => item !== value) } })
+
 const dailySettings: Setting[] = [
   select(daily, 'Which to Farm', 'farmTarget', '日常体力用途', [['Tacet Suppression', '无音区'], ['Forgery Challenge', '凝素领域'], ['Simulation Challenge', '模拟领域']]),
-  when(number(daily, 'Which Tacet Suppression to Farm', 'tacetDomain', '无音区序号', 1, 99), { key: 'farmTarget', equals: 'Tacet Suppression' }),
-  when(number(daily, 'Which Forgery Challenge to Farm', 'forgeryDomain', '凝素领域序号', 1, 99), { key: 'farmTarget', equals: 'Forgery Challenge' }),
-  when(select(daily, 'Material Selection', 'material', '模拟领域材料', [['Resonator EXP', '共鸣者经验'], ['Weapon EXP', '武器经验'], ['Shell Credit', '贝币']]), { key: 'farmTarget', equals: 'Simulation Challenge' }),
+  when(number(daily, 'Which Tacet Suppression to Farm', 'tacetDomain', '无音区序号', 1, 99), otherThan('farmTarget', farmTargets, 'Tacet Suppression')),
+  when(number(daily, 'Which Forgery Challenge to Farm', 'forgeryDomain', '凝素领域序号', 1, 99), otherThan('farmTarget', farmTargets, 'Forgery Challenge')),
+  when(select(daily, 'Material Selection', 'material', '模拟领域材料', [['Resonator EXP', '共鸣者经验'], ['Weapon EXP', '武器经验'], ['Shell Credit', '贝币']]), otherThan('farmTarget', farmTargets, 'Simulation Challenge')),
   toggle(daily, 'Farm Nightmare Nest for Daily Echo', 'farmNightmare', '在梦魇巢穴完成日常声骸'),
 ]
 
@@ -70,9 +75,9 @@ const advanced: Setting[] = [
   when(select(echo, 'Boss Level', 'echoBossLevel', '4C 声骸首领等级', ['50', '60', '70', '80', '90'].map(value => [value, value])),
     { not: { key: 'echoBossTarget', equals: 'No' } }),
   select(echo, 'Echo Pickup Method', 'echoPickup', '声骸拾取方式', [['Yolo', '快速尝试'], ['Run in Circle', '绕圈搜索'], ['Walk', '走过去']]),
-  when(number(echo, 'Which Weekly Boss to Teleport', 'weeklyBoss', '周常首领序号', 1, 99), { key: 'echoBossTarget', equals: 'Weekly Challenge' }),
-  when(number(echo, 'Which Boss Challenge to Teleport', 'challengeBoss', '首领挑战序号', 1, 99), { key: 'echoBossTarget', equals: 'Boss Challenge' }),
-  when(number(echo, 'Which Special Nightmare to Teleport', 'specialNightmare', '特殊梦魇序号', 1, 99), { key: 'echoBossTarget', equals: 'Special Nightmare' }),
+  when(number(echo, 'Which Weekly Boss to Teleport', 'weeklyBoss', '周常首领序号', 1, 99), otherThan('echoBossTarget', bossTargets, 'Weekly Challenge')),
+  when(number(echo, 'Which Boss Challenge to Teleport', 'challengeBoss', '首领挑战序号', 1, 99), otherThan('echoBossTarget', bossTargets, 'Boss Challenge')),
+  when(number(echo, 'Which Special Nightmare to Teleport', 'specialNightmare', '特殊梦魇序号', 1, 99), otherThan('echoBossTarget', bossTargets, 'Special Nightmare')),
   select(echo, 'Boss', 'echoBoss', '指定首领', [
     ['Other', '其他'], ['Hyvatia', '海维夏'], ['Fallacy of No Return', '无归的谬误'],
     ['Sentry Construct', '异构武装'], ['Lorelei', '罗蕾莱'], ['Lioness of Glory', '荣耀狮像'],
