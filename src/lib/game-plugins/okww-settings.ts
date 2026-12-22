@@ -115,10 +115,10 @@ const taskFields: Field[] = ([
 
 export const okwwAccountSections: FormSection[] = [
   { title: '专项配置', description: '启动参数。下列分组留空时沿用 OK-WW 原生配置，可在计划表中按天覆盖。' },
-  { title: dailySection, description: '日常体力用途和日常后的附加任务。' },
-  { title: '刷取声骸', description: '4C 声骸的传送目标、刷取次数和战斗选项。', collapsed: true },
-  { title: '战斗与角色', description: '自动战斗和角色专属设置。', collapsed: true },
-  { title: '月卡', description: '月卡弹窗检查。', collapsed: true },
+  { title: dailySection, level: 2, description: '日常体力用途和日常后的附加任务。' },
+  { title: '刷取声骸', level: 2, description: '4C 声骸的传送目标、刷取次数和战斗选项。', collapsed: true },
+  { title: '战斗与角色', level: 2, description: '自动战斗和角色专属设置。', collapsed: true },
+  { title: '月卡', level: 2, description: '月卡弹窗检查。', collapsed: true },
 ]
 
 // Every native override can change by day through a MASC plan (docs/contracts/plans.md). Launch arguments and the
@@ -126,8 +126,8 @@ export const okwwAccountSections: FormSection[] = [
 const unplanned = new Set(['echoExit'])
 
 export const okwwAccountFields: Field[] = [
-  { key: 'ifCustomArguments', label: '自定义 OK-WW 启动参数', kind: 'boolean', default: false },
-  { key: 'customArguments', label: 'OK-WW 启动参数', kind: 'textarea', maxLength: 8192,
+  { key: 'ifCustomArguments', label: '自定义 OK-WW 启动参数', level: 4, kind: 'boolean', default: false },
+  { key: 'customArguments', label: 'OK-WW 启动参数', level: 4, kind: 'textarea', maxLength: 8192,
     visibleWhen: { key: 'ifCustomArguments', equals: true },
     hint: '例如 -t DailyTask -e。调度依赖任务完成后退出，请带上 -e（--exit）。含空格的参数用引号包住。' },
   ...taskFields.map(field => unplanned.has(field.key) ? field : { ...field, plannable: true }),
