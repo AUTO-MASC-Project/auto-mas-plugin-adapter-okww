@@ -94,6 +94,7 @@ export function createOkww(files: PluginFiles): AdapterSpec {
     exceptions: [launcherException, echoBossException],
     targets: {
       supports: [{ kind: 'pc' }, { kind: 'other', note: '由 OK-WW 自行启动游戏' }],
+      desktopSession: true,
       // OK-WW looks for the client window as soon as it starts; the original waited for the client before starting it.
       window: () => true,
       // OK-WW exits the game itself after its daily run; the next account must not reuse a window that is still closing.
