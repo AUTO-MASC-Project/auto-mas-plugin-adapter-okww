@@ -1,8 +1,8 @@
 import { readFile, stat } from 'node:fs/promises'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { releaseUpdater, type InstallationProvider, type InstallationSnapshot } from '@auto-mas/plugin-sdk/server/environment'
 import type { Input } from '@auto-mas/plugin-sdk/server/ui'
-import { existingPath, prepareExecutable } from '../../shared/game-plugins/native.ts'
+import { existingPath, requiredText } from '@auto-mas/plugin-sdk/server/native-program'
 import { packaged, programRunning } from './okww-game.ts'
 
 /**
@@ -38,8 +38,10 @@ export async function okwwFolder(installation: Folder | undefined): Promise<Okww
 export async function okwwProgram(config: Input, installation: Folder | undefined): Promise<OkwwProgram> {
   const program = await okwwFolder(installation)
   if (program.edition === 'packaged') return program
-  const { command } = await prepareExecutable({ command: config.python }, 'OK-WW 虚拟环境的 python.exe', ['python.exe'])
-  return { ...program, python: command }
+  const label = 'OK-WW 虚拟环境的 python.exe'
+  const python = await existingPath(requiredText(config, 'python', label), label)
+  if (basename(python).toLowerCase() !== 'python.exe') throw new Error('请选择 python.exe 文件')
+  return { ...program, python }
 }
 
 async function launcherConfig(root: string): Promise<Input> {

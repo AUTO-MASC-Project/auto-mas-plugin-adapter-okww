@@ -5,7 +5,7 @@ import { gameDay, serverClock, type GameClock } from '@auto-mas/plugin-sdk/serve
 import { anchorFromOrdinal, type PlanBody, type PlanSlot } from '@auto-mas/plugin-sdk/server/plans'
 import type { InstallationSnapshot } from '@auto-mas/plugin-sdk/server/environment'
 import type { Input } from '@auto-mas/plugin-sdk/server/ui'
-import { windowsOnly } from '../../shared/game-plugins/native.ts'
+import { windowsOnly } from '@auto-mas/plugin-sdk/server/native-program'
 import { nativeConfigurationComponents, type NativeConfigurationSource } from '@auto-mas/plugin-sdk/server/native-config'
 import { packagedIdle } from './okww-config.ts'
 import { clientName, launcherException, packaged } from './okww-game.ts'
