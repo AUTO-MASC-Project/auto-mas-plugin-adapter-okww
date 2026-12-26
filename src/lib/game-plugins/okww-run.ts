@@ -3,14 +3,12 @@ import { join } from 'node:path'
 import type { Adapter, Script } from '@auto-mas/plugin-sdk/server/execution'
 import type { PluginFiles } from '@auto-mas/plugin-sdk/server/files'
 import type { Input } from '@auto-mas/plugin-sdk/server/ui'
-import { existingPath, requiredText, runObservedProcess } from '../../shared/game-plugins/native.ts'
+import { existingPath, runObservedProcess } from '../../shared/game-plugins/native.ts'
 import { applyPatches, copyConfig, patchPackagedConfigs, readConfig, type Patches } from './okww-config.ts'
 import { packaged, packagedArguments, configureLauncher, programRunning, stopProgram, waitProgramExit } from './okww-game.ts'
 import { RunVerdict } from './okww-log.ts'
+import { okwwProgram, type Edition, type OkwwProgram } from './okww-program.ts'
 import { okwwOverrides, okwwRunArguments, okwwScheduledTask, validateOkwwAdditionalTasks } from './okww-settings.ts'
-
-export type Edition = 'source' | 'packaged'
-export const editionOf = (config: Input): Edition => config.edition === 'packaged' ? 'packaged' : 'source'
 
 // Resource paths in OK-WW are relative to its source directory.
 const privateConfig = [
@@ -38,22 +36,15 @@ export type Launch = {
   configs: string
 }
 
-export async function packagedRoot(config: Input) {
-  const root = await existingPath(requiredText(config, 'installRoot', 'OK-WW 目录'), 'OK-WW 目录', true)
-  await existingPath(join(root, packaged.exe), 'OK-WW 启动器 ok-ww.exe')
-  await existingPath(join(root, packaged.appJson), 'OK-WW 启动器配置 app.json')
-  return root
-}
-
 /** Builds the process to start. `runtime` redirects configuration and screenshots of the source edition. */
-export async function okwwLaunch(config: Input, account: Input = {}, runtime?: { work: string; screenshots: string; configs?: string }): Promise<Launch> {
-  if (editionOf(config) === 'packaged') {
-    const cwd = await packagedRoot(config)
+export async function okwwLaunch(program: OkwwProgram, account: Input = {}, runtime?: { work: string; screenshots: string; configs?: string }): Promise<Launch> {
+  const cwd = program.installRoot
+  if (program.edition === 'packaged') {
     const args = await packagedArguments(cwd, account)
     return { edition: 'packaged', command: join(cwd, packaged.exe), cwd, args, logDirectory: join(cwd, packaged.logs), configs: join(cwd, packaged.configs) }
   }
-  const cwd = requiredText(config, 'installRoot', 'OK-WW 源码目录')
-  const command = requiredText(config, 'command', 'OK-WW 环境的 Python 可执行文件')
+  const command = program.python
+  if (!command) throw new Error('请选择 OK-WW 虚拟环境的 python.exe')
   const main = await existingPath(join(cwd, 'main.py'), 'OK-WW 的 main.py')
   const taskArguments = okwwRunArguments(account)
   const configs = runtime?.configs ?? join(cwd, 'configs')
@@ -93,7 +84,7 @@ function workerLinger(root: string) {
 export function okwwRun(files: PluginFiles): Adapter {
   return async (script: Script, options) => {
     options.signal.throwIfAborted()
-    const config = script.adapterConfig as Input ?? {}
+    const program = await okwwProgram(script.adapterConfig as Input ?? {}, script.installation)
     // The host has already merged today's plan values into the account configuration.
     const account = script.accountConfig as Input ?? {}
     const overrides: Patches = okwwOverrides(account)
@@ -102,29 +93,28 @@ export function okwwRun(files: PluginFiles): Adapter {
     let ok = false
     try {
       let launch: Launch
-      if (editionOf(config) === 'packaged') {
-        root = await packagedRoot(config)
-        for (const program of [packaged.worker, packaged.exe]) {
-          if (await programRunning(join(root, program), options.signal)) throw new Error('检测到 OK-WW 已在运行，请先关闭后再试')
+      if (program.edition === 'packaged') {
+        root = program.installRoot
+        for (const file of [packaged.worker, packaged.exe]) {
+          if (await programRunning(join(root, file), options.signal)) throw new Error('检测到 OK-WW 已在运行，请先关闭后再试')
         }
         if (!options.files) throw new Error('宿主未提供托管文件会话，无法运行 OK-WW 打包版，请更新 AUTO-MAS')
         await configureLauncher(options.files, root)
-        launch = await okwwLaunch(config, account)
+        launch = await okwwLaunch(program, account)
         // The host puts the original configs back once the run returns.
         const configs = await patchPackagedConfigs(options.files, root, overrides, options.signal)
         if (overrides.size) await checkAdditionalTasks(configs)
         if (account.ifCustomArguments === true) await validateScheduledTask(configs, launch.args)
       } else {
-        const cwd = requiredText(config, 'installRoot', 'OK-WW 源码目录')
         const screenshots = await files.data('screenshots')
         const scratch = join(work, 'configs')
         if (overrides.size) {
           await mkdir(scratch)
-          await copyConfig(join(cwd, 'configs'), scratch)
+          await copyConfig(join(program.installRoot, 'configs'), scratch)
           await applyPatches(scratch, overrides, options.signal)
           await checkAdditionalTasks(scratch)
         }
-        launch = await okwwLaunch(config, account, { work, screenshots, configs: overrides.size ? scratch : undefined })
+        launch = await okwwLaunch(program, account, { work, screenshots, configs: overrides.size ? scratch : undefined })
       }
 
       const verdict = new RunVerdict(account.ifCustomArguments === true)

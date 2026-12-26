@@ -3,29 +3,29 @@ import type { PluginFiles } from '@auto-mas/plugin-sdk/server/files'
 import type { AdapterSpec } from '@auto-mas/plugin-sdk/server/adapters'
 import { gameDay, serverClock, type GameClock } from '@auto-mas/plugin-sdk/server/game-clock'
 import { anchorFromOrdinal, type PlanBody, type PlanSlot } from '@auto-mas/plugin-sdk/server/plans'
+import type { InstallationSnapshot } from '@auto-mas/plugin-sdk/server/environment'
 import type { Input } from '@auto-mas/plugin-sdk/server/ui'
-import { directoryField, existingPath, prepareExecutable, requiredText, windowsOnly } from '../../shared/game-plugins/native.ts'
+import { windowsOnly } from '../../shared/game-plugins/native.ts'
 import { nativeConfigurationComponents, type NativeConfigurationSource } from '@auto-mas/plugin-sdk/server/native-config'
 import { packagedIdle } from './okww-config.ts'
 import { clientName, launcherException, packaged } from './okww-game.ts'
 import { observeLog, parseTaskLog } from './okww-log.ts'
-import { editionOf, okwwLaunch, okwwRun, packagedRoot, validateScheduledTask } from './okww-run.ts'
+import { okwwFolder, okwwKind, okwwProgram } from './okww-program.ts'
+import { okwwLaunch, okwwRun, validateScheduledTask } from './okww-run.ts'
 import { echoBossException, migrateOkwwOptions, okwwAccountFields, okwwAccountSections, okwwOverrides, okwwPlannableKeys, okwwRunArguments } from './okww-settings.ts'
 
-export async function okwwNativeConfiguration(input: Input): Promise<NativeConfigurationSource> {
-  if (editionOf(input) === 'packaged') {
-    const root = await packagedRoot(input)
+export async function okwwNativeConfiguration(config: Input, _input: Input, installation?: InstallationSnapshot): Promise<NativeConfigurationSource> {
+  const program = await okwwProgram(config, installation)
+  const root = program.installRoot
+  if (program.edition === 'packaged') {
     return { root, directory: join(root, packaged.configs), command: join(root, packaged.exe), additionalPrograms: [join(root, packaged.worker)] }
   }
-  const { command } = await prepareExecutable(input, 'OK-WW 虚拟环境的 python.exe', ['python.exe'])
-  const root = await existingPath(requiredText(input, 'installRoot', 'OK-WW 源码目录'), 'OK-WW 源码目录', true)
-  const launch = await okwwLaunch({ command, installRoot: root })
-  return { root, directory: join(root, 'configs'), command, args: [launch.args[0]] }
+  const launch = await okwwLaunch(program)
+  return { root, directory: join(root, 'configs'), command: launch.command, args: [launch.args[0]] }
 }
 
 const record = (value: unknown): Input => value && typeof value === 'object' && !Array.isArray(value) ? value as Input : {}
 const text = (value: unknown) => typeof value === 'string' && value.trim() && !value.includes('[redacted]') ? value.trim() : undefined
-const absolute = (value: string | undefined) => value && /^(?:[a-z]:[\\/]|\\\\|\/)/iu.test(value) ? value : undefined
 
 function accountFromLegacy(data: Input): Input {
   const task = record(data.Task)
@@ -74,13 +74,6 @@ function planFromLegacy(config: Input): PlanBody {
   return { name, cycle: { kind: 'rotate', length: rotateDays, anchor: anchorFromOrdinal(rotateDays, gameDay(clock)) }, base: {}, days, dates: {} }
 }
 
-function scriptFromLegacy(data: Input): Input {
-  const result: Input = { edition: 'packaged' }
-  const root = absolute(text(record(data.Info).RootPath))
-  if (root) result.installRoot = root
-  return result
-}
-
 /** The client needs a quality level; `-krqlv=hd` is added unless the profile sets one. */
 function clientArguments(args: string[]) {
   return args.some(arg => arg.toLowerCase().startsWith('-krqlv=')) ? args : [...args, '-krqlv=hd']
@@ -101,21 +94,18 @@ export function createOkww(files: PluginFiles): AdapterSpec {
       exitGraceSeconds: 90,
       beforeLaunch: async plan => ({ args: clientArguments(plan.game?.args ?? []) }),
     },
-    description: '运行 OK-WW 源码版（Python 环境）或打包版（ok-ww.exe）。账号可指定启动任务并覆盖日常与战斗选项，这些选项可在 MASC 计划表中按天覆盖（北京时间 04:00 换日）；可由 MAS 按游戏配置启动鸣潮客户端，游戏配置的「就绪后等待」建议设为 60 秒。',
+    installation: { kinds: [okwwKind], required: true },
+    description: '运行 OK-WW 打包版（ok-ww.exe）或源码版（Python 环境），程序在「脚本程序」页登记。账号可指定启动任务并覆盖日常与战斗选项，这些选项可在 MASC 计划表中按天覆盖（北京时间 04:00 换日）；可由 MAS 按游戏配置启动鸣潮客户端，游戏配置的「就绪后等待」建议设为 60 秒。',
     scriptFields: [
-      { key: 'edition', label: 'OK-WW 安装形态', kind: 'select', default: 'source', options: [
-        { value: 'source', label: '源码版（main.py + 虚拟环境 python.exe）' }, { value: 'packaged', label: '打包版（目录内含 ok-ww.exe）' },
-      ], hint: '源码版还需选择 python.exe；打包版只需选择含 ok-ww.exe 的目录，账号覆写运行后会还原。' },
-      directoryField('installRoot', 'OK-WW 目录（源码目录，或含 ok-ww.exe 的目录）'),
-      { key: 'command', label: 'OK-WW 虚拟环境的 python.exe（仅源码版）', kind: 'hostpath' },
+      { key: 'python', label: '虚拟环境的 python.exe（仅源码版）', kind: 'hostpath', hint: '打包版留空。' },
     ],
-    scriptSections: [{ title: '专项配置', description: 'OK-WW 的安装形态和路径。' }],
+    scriptSections: [{ title: '专项配置', description: '打包版没有需要填写的项目。' }],
     accountFields: okwwAccountFields,
     accountSections: okwwAccountSections,
     runDefaults: { attempts: 3, idleMinutes: 60 },
     parseTaskLog,
     observeLog: () => observeLog(),
-    fromLegacy: (legacy, scope) => scope === 'account' ? accountFromLegacy(record(legacy.config)) : scriptFromLegacy(record(legacy.config)),
+    fromLegacy: (legacy, scope) => scope === 'account' ? accountFromLegacy(record(legacy.config)) : {},
     gameClock: clock,
     plans: {
       fromLegacy: (legacy, scope) => scope === 'plan' && legacy.type === 'OkwwPlanConfig' ? planFromLegacy(record(legacy.config)) : undefined,
@@ -124,9 +114,8 @@ export function createOkww(files: PluginFiles): AdapterSpec {
       okwwOverrides(account)
       const args = okwwRunArguments(account)
       if (account.ifCustomArguments === true) {
-        const config = script.adapterConfig as Input ?? {}
-        const root = requiredText(config, 'installRoot', 'OK-WW 目录')
-        await validateScheduledTask(editionOf(config) === 'packaged' ? join(root, packaged.configs) : join(root, 'configs'), args)
+        const { edition, installRoot: root } = await okwwFolder(script.installation)
+        await validateScheduledTask(edition === 'packaged' ? join(root, packaged.configs) : join(root, 'configs'), args)
       }
     },
     validateRun(script) {
@@ -135,15 +124,9 @@ export function createOkww(files: PluginFiles): AdapterSpec {
       }
     },
     detailComponents: script => nativeConfigurationComponents('okww', script),
-    prepare: async input => {
-      if (editionOf(input) === 'packaged') {
-        const installRoot = await packagedRoot(input)
-        return { edition: 'packaged', installRoot }
-      }
-      const { command } = await prepareExecutable(input, 'OK-WW 虚拟环境的 python.exe', ['python.exe'])
-      const installRoot = await existingPath(requiredText(input, 'installRoot', 'OK-WW 源码目录'), 'OK-WW 源码目录', true)
-      await okwwLaunch({ command, installRoot })
-      return { edition: 'source', command, installRoot }
+    async prepare(input, _previous, context) {
+      const { python } = await okwwProgram(input, context?.installation)
+      return python ? { python } : {}
     },
     run: okwwRun(files),
   }
