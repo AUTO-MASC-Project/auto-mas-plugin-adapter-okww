@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import type { Adapter, Script } from '@auto-mas/plugin-sdk/server/execution'
 import type { PluginFiles } from '@auto-mas/plugin-sdk/server/files'
 import type { Input } from '@auto-mas/plugin-sdk/server/ui'
-import { existingPath, runObservedProcess } from '@auto-mas/plugin-sdk/server/native-program'
+import { closeRunningPrograms, existingPath, runObservedProcess } from '@auto-mas/plugin-sdk/server/native-program'
 import { applyPatches, copyConfig, patchPackagedConfigs, readConfig, type Patches } from './okww-config.ts'
 import { packaged, packagedArguments, configureLauncher, programRunning, stopProgram, waitProgramExit } from './okww-game.ts'
 import { RunVerdict } from './okww-log.ts'
@@ -95,9 +95,7 @@ export function okwwRun(files: PluginFiles): Adapter {
       let launch: Launch
       if (program.edition === 'packaged') {
         root = program.installRoot
-        for (const file of [packaged.worker, packaged.exe]) {
-          if (await programRunning(join(root, file), options.signal)) throw new Error('检测到 OK-WW 已在运行，请先关闭后再试')
-        }
+        await closeRunningPrograms([packaged.worker, packaged.exe].map(file => join(program.installRoot, file)), { signal: options.signal, log: options.log, executionTarget: script.executionTarget })
         if (!options.files) throw new Error('宿主未提供托管文件会话，无法运行 OK-WW 打包版，请更新 AUTO-MAS')
         await configureLauncher(options.files, root)
         launch = await okwwLaunch(program, account)
