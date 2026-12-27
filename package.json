@@ -30,7 +30,7 @@
   "publishConfig": {
     "access": "public"
   },
-  "description": "AUTO-MAS okww Cordis component",
+  "description": "MASzuran okww Cordis component",
   "mas": {
     "hidden": false,
     "category": "adapter",

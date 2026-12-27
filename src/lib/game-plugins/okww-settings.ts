@@ -132,7 +132,7 @@ export const okwwAccountSections: FormSection[] = [
   { title: '月卡', level: 2, description: '月卡弹窗检查。', collapsed: true },
 ]
 
-// Every native override can change by day through a MASC plan (docs/contracts/plans.md). Launch arguments and the
+// Every native override can change by day through a MASzuran plan (docs/contracts/plans.md). Launch arguments and the
 // per-task "exit after task" switch stay with the account, as the original keeps them out of plans.
 const unplanned = new Set(['echoExit'])
 

@@ -105,7 +105,7 @@ export async function configureLauncher(files: ManagedFiles, root: string) {
 export const launcherException: ContractException = {
   kind: 'isolation.persistent',
   summary: '打包版运行时会把 OK-WW 启动器配置 app.json 的「自动启动」(auto_start) 设为开启，未设置更新方式 (update_method) 时设为自动更新；运行结束后保留，单独打开 OK-WW 启动器时也会自动启动。',
-  reason: 'OK 框架的启动器只有在开启自动启动时才会不弹窗口直接拉起 OK-WW，MAS 无法通过参数或临时配置实现无窗口启动。',
+  reason: 'OK 框架的启动器只有在开启自动启动时才会不弹窗口直接拉起 OK-WW，MASzuran 无法通过参数或临时配置实现无窗口启动。',
   scope: ['app.json#auto_start', 'app.json#update_method'],
 }
 

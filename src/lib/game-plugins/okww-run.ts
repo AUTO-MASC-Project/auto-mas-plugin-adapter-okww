@@ -96,7 +96,7 @@ export function okwwRun(files: PluginFiles): Adapter {
       if (program.edition === 'packaged') {
         root = program.installRoot
         await closeRunningPrograms([packaged.worker, packaged.exe].map(file => join(program.installRoot, file)), { signal: options.signal, log: options.log, executionTarget: script.executionTarget })
-        if (!options.files) throw new Error('宿主未提供托管文件会话，无法运行 OK-WW 打包版，请更新 AUTO-MAS')
+        if (!options.files) throw new Error('宿主未提供托管文件会话，无法运行 OK-WW 打包版，请更新 MASzuran')
         await configureLauncher(options.files, root)
         launch = await okwwLaunch(program, account)
         // The host puts the original configs back once the run returns.
