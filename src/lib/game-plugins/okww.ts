@@ -51,7 +51,7 @@ function legacySlot(config: Input, name: string): PlanSlot | undefined {
   return Object.keys(account).length ? { account } : undefined
 }
 
-/** Converts an original OkwwPlanConfig (ALL / Weekly / Rotate) into a MASzuran plan; rotation keeps today's day number. */
+/** Converts an original OkwwPlanConfig (ALL / Weekly / Rotate) into a MASuzuran plan; rotation keeps today's day number. */
 function planFromLegacy(config: Input): PlanBody {
   const info = record(config.Info)
   const mode = (['ALL', 'Weekly', 'Rotate'] as const).find(value => value === info.Mode) ?? 'Weekly'
@@ -82,7 +82,7 @@ function clientArguments(args: string[]) {
 export function createOkww(files: PluginFiles): AdapterSpec {
   return {
     id: 'okww', title: '鸣潮 · OK-WW 日常 CLI', group: '游戏专项', supports: windowsOnly,
-    // The source edition reads a copied configuration from MASzuran's work folder; only the packaged edition writes its own folder.
+    // The source edition reads a copied configuration from MASuzuran's work folder; only the packaged edition writes its own folder.
     isolation: { mode: 'managed', idle: packagedIdle },
     exceptions: [launcherException, echoBossException],
     targets: {
@@ -96,7 +96,7 @@ export function createOkww(files: PluginFiles): AdapterSpec {
       beforeLaunch: async plan => ({ args: clientArguments(plan.game?.args ?? []) }),
     },
     installation: { kinds: [okwwKind], required: true },
-    description: '运行 OK-WW 打包版（ok-ww.exe）或源码版（Python 环境），程序在「脚本程序」页登记。账号可指定启动任务并覆盖日常与战斗选项，这些选项可在 MASzuran 计划表中按天覆盖（北京时间 04:00 换日）；可由 MASzuran 按游戏配置启动鸣潮客户端，游戏配置的「就绪后等待」建议设为 60 秒。',
+    description: '运行 OK-WW 打包版（ok-ww.exe）或源码版（Python 环境），程序在「脚本程序」页登记。账号可指定启动任务并覆盖日常与战斗选项，这些选项可在 MASuzuran 计划表中按天覆盖（北京时间 04:00 换日）；可由 MASuzuran 按游戏配置启动鸣潮客户端，游戏配置的「就绪后等待」建议设为 60 秒。',
     scriptFields: [
       { key: 'python', label: '虚拟环境的 python.exe（仅源码版）', kind: 'hostpath', hint: '打包版留空。' },
     ],
