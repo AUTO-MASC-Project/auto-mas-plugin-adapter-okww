@@ -10,7 +10,8 @@ import { packaged, programRunning } from './okww-game.ts'
  */
 export const okwwKind = 'okww'
 const repository = 'ok-oldking/ok-wuthering-waves'
-const mirrorResource = { rid: 'okww' }
+// Windows x64 对应图形安装器，国内版完整 ZIP 不带平台。
+const mirrorResource = { rid: 'okww', platform: {} }
 const asset = (region: 'China' | 'Global') => (name: string) => new RegExp(`^ok-ww-win32-${region}-full-v.+\\.zip$`, 'iu').test(name)
 
 type Folder = Pick<InstallationSnapshot, 'path'>
