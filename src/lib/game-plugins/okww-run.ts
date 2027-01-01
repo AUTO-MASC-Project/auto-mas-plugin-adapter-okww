@@ -4,6 +4,7 @@ import type { Adapter, Script } from '@auto-mas/plugin-sdk/server/execution'
 import type { PluginFiles } from '@auto-mas/plugin-sdk/server/files'
 import type { Input } from '@auto-mas/plugin-sdk/server/ui'
 import { closeRunningPrograms, existingPath, runObservedProcess } from '@auto-mas/plugin-sdk/server/native-program'
+import { errorText, runLogger } from '@auto-mas/plugin-sdk/server/logging'
 import { applyPatches, copyConfig, patchPackagedConfigs, readConfig, type Patches } from './okww-config.ts'
 import { packaged, packagedArguments, configureLauncher, programRunning, stopProgram, waitProgramExit } from './okww-game.ts'
 import { RunVerdict } from './okww-log.ts'
@@ -66,7 +67,6 @@ async function checkAdditionalTasks(directory: string) {
   validateOkwwAdditionalTasks(daily, echo, nightmare)
 }
 
-const stamp = (error: unknown) => error instanceof Error ? error.message : String(error)
 
 function workerLinger(root: string) {
   const started = Date.now()
@@ -88,6 +88,8 @@ export function okwwRun(files: PluginFiles): Adapter {
     // The host has already merged today's plan values into the account configuration.
     const account = script.accountConfig as Input ?? {}
     const overrides: Patches = okwwOverrides(account)
+    const logger = runLogger(options)
+    logger.debug(`OK-WW ${program.edition === 'packaged' ? '打包版' : '源码版'}，覆盖 ${overrides.size} 个配置文件`)
     const work = await files.work()
     let root: string | undefined
     let ok = false
@@ -95,7 +97,7 @@ export function okwwRun(files: PluginFiles): Adapter {
       let launch: Launch
       if (program.edition === 'packaged') {
         root = program.installRoot
-        await closeRunningPrograms([packaged.worker, packaged.exe].map(file => join(program.installRoot, file)), { signal: options.signal, log: options.log, executionTarget: script.executionTarget })
+        await closeRunningPrograms([packaged.worker, packaged.exe].map(file => join(program.installRoot, file)), { signal: options.signal, logger, executionTarget: script.executionTarget })
         if (!options.files) throw new Error('宿主未提供托管文件会话，无法运行 OK-WW 打包版，请更新 MASuzuran')
         await configureLauncher(options.files, root)
         launch = await okwwLaunch(program, account)
@@ -139,7 +141,7 @@ export function okwwRun(files: PluginFiles): Adapter {
           else if (!await waitProgramExit(join(root, packaged.worker), 30)) await stopWorkers(root)
         }
       } catch (error) {
-        options.log(`清理 OK-WW 进程失败：${stamp(error)}`)
+        logger.warn(`清理 OK-WW 进程失败：${errorText(error)}`)
       }
       await rm(work, { recursive: true, force: true })
     }
